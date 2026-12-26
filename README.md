@@ -127,6 +127,17 @@ inputs are saved in `fuzz/artifacts/<target>/`; rerun one with `cargo fuzz run a
 
 ## Known differences
 
+- A checksum is reported as valid only after verification, regardless of the filename.
+  Inputs rejected before verification report `checksum_missing`.
+- Combined logs use each entry's own drive, range and ripper settings. EAC and XLD
+  track CRCs are compared as hexadecimal strings, ignoring case.
+- Whipper logs score zero if tracks are absent, a track lacks an eight-digit hexadecimal
+  test or copy CRC, a track status differs from `Copy OK`, or the health report is missing
+  or differs from `No errors occurred`. Numeric and quoted zero offsets receive the same
+  deduction for unknown drives. The version check uses the full patch number.
+- `translate` decodes the input before translating it. Decoding fails if the converted
+  bytes are invalid UTF-8. Output errors other than a closed pipe return a failure status.
+
 - `analyze`'s details JSON escapes non-ASCII characters as `\uXXXX`, as PHP's `json_encode`
   does. A few upstream fixture files store those characters literally. The decoded content
   is the same.

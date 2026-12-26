@@ -96,10 +96,10 @@ impl V {
         }
     }
 
-    fn entries(&self) -> Vec<(Vec<u8>, V)> {
+    fn entries(&self) -> &[(Vec<u8>, V)] {
         match self {
-            V::Map(m) => m.clone(),
-            _ => vec![],
+            V::Map(m) => m,
+            _ => &[],
         }
     }
 
@@ -168,7 +168,7 @@ fn gmdate(t: i64) -> String {
 
 pub(crate) fn parse(lc: &mut Logchecker) {
     let raw = lc.raw_log().to_vec();
-    if let Some(c) = re!(r"whipper ([0-9]+\.[0-9]+\.[0-9])").captures(&raw)
+    if let Some(c) = re!(r"whipper ([0-9]+\.[0-9]+\.[0-9]+)").captures(&raw)
         && version_compare("0.7.3", &String::from_utf8_lossy(&c[1])) == 1 {
             lc.account(b"Logs must be produced by whipper 0.7.3+.", 100, None, false, false);
             return;
@@ -178,7 +178,7 @@ pub(crate) fn parse(lc: &mut Logchecker) {
         [b"  ", m.g(1), b": ", &yaml_quote(m.g(2))].concat()
     });
     // Symfony would parse CRCs that start with 0 as octals.
-    let (log, _) = rep_cb(re!(r"CRC: ([A-Z0-9]+)"), &log, 0, |m| [b"CRC: \"", m.g(1), b"\""].concat());
+    let (log, _) = rep_cb(re!(r"CRC: ([A-Za-z0-9]+)"), &log, 0, |m| [b"CRC: \"", m.g(1), b"\""].concat());
 
     let parsed = std::str::from_utf8(&log).ok().filter(|s| !has_alias(s)).and_then(|s| YamlLoader::load_from_str(s).ok());
     let mut y = match parsed.as_deref() {
@@ -244,7 +244,7 @@ pub(crate) fn parse(lc: &mut Logchecker) {
         } else {
             drive_class = "badish";
             drive_s.extend_from_slice(b" (not found in database)");
-            if offset.is_str("0") {
+            if matches!(offset, V::Int(0) | V::Float(0.0)) || offset.is_str("0") {
                 offset_class = "bad";
                 lc.account(OFFSET_ZERO_MSG, 5, None, false, false);
             } else {
@@ -305,9 +305,14 @@ pub(crate) fn parse(lc: &mut Logchecker) {
 
     // Tracks
     let tracks = match y.get_mut("Tracks") {
-        V::Map(m) => &mut m[..],
-        _ => &mut [],
+        V::Map(m) if !m.is_empty() => m,
+        _ => {
+            lc.account(b"Invalid log, no tracks!", 0, Some(0), false, false);
+            return;
+        }
     };
+    let mut failed_copy = false;
+    let mut invalid_crc = false;
     for (_, t) in tracks {
         let peak = match t.get("Peak level") {
             V::Int(i) => *i as f64,
@@ -321,16 +326,23 @@ pub(crate) fn parse(lc: &mut Logchecker) {
             _ => 0.0,
         };
         t.set("Peak level", V::Str(format!("{peak:.6}").into_bytes()));
-        let (test, copy) = (t.get("Test CRC").clone(), t.get("Copy CRC").clone());
-        let class = if test != copy {
+        let (test, copy) = (t.get("Test CRC"), t.get("Copy CRC"));
+        let valid = |crc: &V| matches!(crc, V::Str(s) if s.len() == 8 && s.iter().all(u8::is_ascii_hexdigit));
+        let class = if !valid(test) || !valid(copy) {
+            invalid_crc = true;
+            "bad"
+        } else if test != copy {
             lc.account(&[b"CRC mismatch: ", &test.interp()[..], b" and ", &copy.interp()].concat(), 30, None, false, false);
             "bad"
         } else {
             "good"
         };
-        t.set("Test CRC", span(class, &test.interp()));
-        t.set("Copy CRC", span(class, &copy.interp()));
-        let class = if t.get("Status").is_str("Copy OK") { "good" } else { "bad" };
+        let (test, copy) = (span(class, &test.interp()), span(class, &copy.interp()));
+        t.set("Test CRC", test);
+        t.set("Copy CRC", copy);
+        let copied = t.get("Status").is_str("Copy OK");
+        failed_copy |= !copied;
+        let class = if copied { "good" } else { "bad" };
         let v = span(class, &t.get("Status").interp());
         t.set("Status", v);
         for f in ["Filename", "Pre-gap length", "Peak level", "Extraction speed", "Extraction quality"] {
@@ -363,7 +375,15 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     let v = span(class, &s.get("AccurateRip summary").interp());
     s.set("AccurateRip summary", v);
     let health = if s.isset("Health Status") { "Health Status" } else { "Health status" };
-    let class = if s.get(health).is_str("No errors occurred") { "good" } else { "bad" };
+    let healthy = s.get(health).is_str("No errors occurred");
+    if failed_copy {
+        lc.account(b"Track copy failed or status missing", 0, Some(0), false, false);
+    } else if invalid_crc {
+        lc.account(b"Missing or invalid track CRC", 0, Some(0), false, false);
+    } else if !healthy {
+        lc.account(b"Extraction failed or health status missing", 0, Some(0), false, false);
+    }
+    let class = if healthy { "good" } else { "bad" };
     let v = span(class, &s.get(health).interp());
     s.set(health, v);
 
@@ -382,45 +402,45 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     w(&mut out, &[b"Log created by: ", &y.get("Log created by").interp(), b"\nLog creation date: ", gmdate(created).as_bytes(), b"\n\n"]);
     out.extend_from_slice(b"Ripping phase information:\n");
     for (k, v) in y.get("Ripping phase information").entries() {
-        w(&mut out, &[b"  ", &k, b": ", &tf(&v, "true", "false"), b"\n"]);
+        w(&mut out, &[b"  ", k, b": ", &tf(v, "true", "false"), b"\n"]);
     }
     out.extend_from_slice(b"\nCD metadata:\n");
     for (k, v) in y.get("CD metadata").entries() {
-        if let V::Map(m) = &v {
-            w(&mut out, &[b"  ", &k, b":\n"]);
+        if let V::Map(m) = v {
+            w(&mut out, &[b"  ", k, b":\n"]);
             for (kk, vv) in m {
                 w(&mut out, &[b"    ", kk, b": ", &vv.interp(), b"\n"]);
             }
         } else {
-            w(&mut out, &[b"  ", &k, b": ", &tf(&v, "true", "false"), b"\n"]);
+            w(&mut out, &[b"  ", k, b": ", &tf(v, "true", "false"), b"\n"]);
         }
     }
     out.extend_from_slice(b"\nTOC:\n");
     for (k, t) in y.get("TOC").entries() {
-        w(&mut out, &[b"  ", &k, b":\n"]);
+        w(&mut out, &[b"  ", k, b":\n"]);
         for (kk, v) in t.entries() {
-            w(&mut out, &[b"    ", &kk, b": ", &v.interp(), b"\n"]);
+            w(&mut out, &[b"    ", kk, b": ", &v.interp(), b"\n"]);
         }
         out.push(b'\n');
     }
     out.extend_from_slice(b"Tracks:\n");
     for (k, t) in y.get("Tracks").entries() {
-        w(&mut out, &[b"  ", &k, b":\n"]);
+        w(&mut out, &[b"  ", k, b":\n"]);
         for (kk, v) in t.entries() {
-            if let V::Map(m) = &v {
-                w(&mut out, &[b"    ", &kk, b":\n"]);
+            if let V::Map(m) = v {
+                w(&mut out, &[b"    ", kk, b":\n"]);
                 for (kkk, vv) in m {
                     w(&mut out, &[b"      ", kkk, b": ", &vv.interp(), b"\n"]);
                 }
             } else {
-                w(&mut out, &[b"    ", &kk, b": ", &tf(&v, "Yes", "No"), b"\n"]);
+                w(&mut out, &[b"    ", kk, b": ", &tf(v, "Yes", "No"), b"\n"]);
             }
         }
         out.push(b'\n');
     }
     out.extend_from_slice(b"Conclusive status report:\n");
     for (k, v) in y.get("Conclusive status report").entries() {
-        w(&mut out, &[b"  ", &k, b": ", &v.interp(), b"\n"]);
+        w(&mut out, &[b"  ", k, b": ", &v.interp(), b"\n"]);
     }
     out.push(b'\n');
     if y.isset("SHA-256 hash") {

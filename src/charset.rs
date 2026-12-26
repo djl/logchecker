@@ -15,9 +15,10 @@ pub fn analyze(data: &[u8]) -> (String, f64) {
 
 /// Util::decodeEncoding. Err is PHP's RuntimeException ("could not detect log encoding").
 pub fn decode_encoding(log: &[u8]) -> Result<Vec<u8>, ()> {
+    let utf8 = |bytes: &[u8]| std::str::from_utf8(bytes).map(|s| s.as_bytes().to_vec()).map_err(|_| ());
     // Whipper uses UTF-8, and chardet may misdetect it.
     if crate::logchecker::contains(log, b"Log created by: whipper") {
-        return Ok(log.to_vec());
+        return utf8(log);
     }
     let at = |i: usize| log.get(i).copied().unwrap_or(0);
     if (at(0), at(1)) == (0xFF, 0xFE) {
@@ -27,11 +28,11 @@ pub fn decode_encoding(log: &[u8]) -> Result<Vec<u8>, ()> {
         return Ok(utf16_lossy(&log[2..], u16::from_be_bytes));
     }
     if (at(0), at(1), at(2)) == (0xEF, 0xBB, 0xBF) {
-        return Ok(log[3..].to_vec());
+        return utf8(&log[3..]);
     }
     let (charset, confidence) = analyze(log);
     if charset == "utf-8" {
-        return Ok(log.to_vec());
+        return utf8(log);
     }
     if confidence > 0.6 {
         let charset = match charset.as_str() {
@@ -48,7 +49,7 @@ pub fn decode_encoding(log: &[u8]) -> Result<Vec<u8>, ()> {
         // Poor confidence: PHP falls back to ISO-8859-1.
         Ok(iconv("iso-8859-1", log).unwrap())
     } else {
-        Ok(log.to_vec())
+        utf8(log)
     }
 }
 

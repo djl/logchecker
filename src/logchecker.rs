@@ -156,7 +156,6 @@ pub struct Logchecker {
     log: Vec<u8>,
     /// The file as read, for the checksum: re-reading the path breaks on pipes.
     file: Vec<u8>,
-    log_path: Option<String>,
     logs: Vec<Vec<u8>>,
     language: String,
     tracks: Vec<Vec<(Vec<u8>, Track)>>,
@@ -166,7 +165,6 @@ pub struct Logchecker {
     /// The lines in `details`, for PHP's in_array duplicate checks.
     seen: HashSet<Vec<u8>>,
     offsets: Vec<String>,
-    drive_found: bool,
     drives: Vec<String>,
     secure_mode: bool,
     non_secure_mode: Option<Vec<u8>>,
@@ -177,7 +175,6 @@ pub struct Logchecker {
     track_number: Vec<u8>,
     combined: Option<usize>,
     curr_log: usize,
-    range: bool,
     xld_secure_ripper: bool,
 }
 
@@ -192,16 +189,14 @@ impl Logchecker {
         Logchecker {
             log: vec![],
             file: vec![],
-            log_path: None,
             logs: vec![],
             language: "en".into(),
             tracks: vec![],
-            checksum_status: CHECKSUM_OK,
+            checksum_status: CHECKSUM_MISSING,
             score: 100,
             details: vec![],
             seen: HashSet::new(),
             offsets: vec![],
-            drive_found: false,
             drives: vec![],
             secure_mode: true,
             non_secure_mode: None,
@@ -212,16 +207,14 @@ impl Logchecker {
             track_number: vec![],
             combined: None,
             curr_log: 0,
-            range: false,
             xld_secure_ripper: false,
         }
     }
 
-    pub fn new_file(&mut self, path: &str) -> std::io::Result<()> {
+    pub fn new_file(&mut self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
         *self = Self::new();
         self.file = std::fs::read(path)?;
         self.log = self.file.clone();
-        self.log_path = Some(path.to_string());
         Ok(())
     }
 
@@ -354,15 +347,16 @@ impl Logchecker {
 
         // Split the log apart. slots[key] mirrors the PHP array's integer keys; a key that is
         // unset and later written again moves to the end, which `recreated` holds.
-        let mut slots: Vec<Option<Vec<u8>>> = if eac_checksum.is_match(&self.log) {
+        let has_eac_checksum = eac_checksum.is_match(&self.log);
+        let has_checksum = has_eac_checksum || xld_signature.is_match(&self.log);
+        let mut slots: Vec<Option<Vec<u8>>> = if has_eac_checksum {
             split(re!(r"(?i)(\n====[ ]+[\d\w ]+[ ]+====)"), &self.log, true).into_iter().map(Some).collect()
-        } else if xld_signature.is_match(&self.log) {
+        } else if has_checksum {
             split(re!(r"(?i)(\n[\-]+BEGIN XLD SIGNATURE[\S\n\-]+END XLD SIGNATURE[\-]+)"), &self.log, true)
                 .into_iter()
                 .map(Some)
                 .collect()
         } else {
-            self.checksum_status = CHECKSUM_MISSING;
             split(re!(r"(?i)(\nEnd of status report)"), &self.log, true)
                 .into_iter()
                 .map(|l| (!re!(r"(?i)---- CUETools DB Plugin V.+").is_match(&l)).then_some(l))
@@ -377,7 +371,7 @@ impl Logchecker {
             let append = if log.is_empty() || re!(r"(?i)^\-+$").is_match(&log) {
                 slots[key] = None;
                 continue;
-            } else if self.checksum_status != CHECKSUM_OK {
+            } else if !has_checksum {
                 re!(r"(?i)End of status report").is_match(&log)
             } else {
                 eac_checksum.is_match(&log) || re!(r"(?i)[\-]+BEGIN XLD SIGNATURE").is_match(&log)
@@ -395,8 +389,14 @@ impl Logchecker {
             self.combined = Some(self.logs.len());
         }
 
-        let mut file_checksum = None;
+        if has_checksum {
+            self.checksum_status = checksum::validate(&self.file, self.ripper.unwrap()).unwrap_or(CHECKSUM_MISSING);
+        }
         for idx in 0..self.logs.len() {
+            self.drives.clear();
+            self.offsets.clear();
+            self.xld_secure_ripper = false;
+            self.ripper_version = None;
             let mut log = self.logs[idx].clone();
             self.tracks.push(vec![]);
             self.curr_log = idx + 1;
@@ -472,14 +472,6 @@ impl Logchecker {
                 self.score = 0;
                 return;
             }
-
-            if self.checksum_status == CHECKSUM_OK
-                && self.log_path.as_deref().is_some_and(|p| truthy(p.as_bytes())) {
-                    // The result only depends on the file, so check it once, not once per log.
-                    self.checksum_status = *file_checksum.get_or_insert_with(|| {
-                        checksum::validate(&self.file, self.ripper.unwrap()).unwrap_or(CHECKSUM_MISSING)
-                    });
-                }
 
             let class = if self.checksum_status == CHECKSUM_OK { "good" } else { "bad" };
             let template = format!("<span class='{class}'>${{1}}</span>");
@@ -794,8 +786,8 @@ impl Logchecker {
             let (l, range2) =
                 rep(re!(r"(?i)\n( *Range status and errors)"), &l, "\n<span class=\"bad\">${1}</span>", 1);
             log = l;
-            if range1 > 0 || range2 > 0 || xld_range > 0 {
-                self.range = true;
+            let range = range1 > 0 || range2 > 0 || xld_range > 0;
+            if range {
                 self.account(b"Range rip detected", 30, None, false, false);
             }
 
@@ -831,7 +823,7 @@ impl Logchecker {
                 i
             };
             // XLD range rips still print individual tracks, they just lack filenames.
-            if !self.range || xld {
+            if !range || xld {
                 if let Some(m) = re!(r"(?i)\nTrack( +)([0-9]{1,3})([\s\S]+)").find(&log) {
                     let listing = m.as_bytes().to_vec();
                     let i = cut(&listing);
@@ -859,7 +851,7 @@ impl Logchecker {
                 self.track_number = track_number.clone();
                 self.decrease_score_track = 0;
                 self.bad_track = vec![];
-                let mut body = if !self.range {
+                let mut body = if !range {
                     cat(&[b"<span class=\"log5\">Track</span>", &spaces, b"<span class=\"log4 log1\">", &track_number, b"</span>", &body])
                 } else {
                     cat(&[&spaces, b"<span class=\"log5\">Filename</span> <span class=\"log4 log3\">", &track_number, b"</span>", &body])
@@ -872,7 +864,7 @@ impl Logchecker {
                     0,
                 );
                 body = b;
-                if n == 0 && !self.range {
+                if n == 0 && !range {
                     // EAC truncates file names that would exceed 243 characters, so we'll just mark
                     // it as fine, as it almost always is.
                     let long = eac
@@ -1147,11 +1139,9 @@ impl Logchecker {
         self.get_drives(drive_name);
         let mut name = m.g(2).to_vec();
         let class: &[u8] = if !self.drives.is_empty() {
-            self.drive_found = true;
             b"good"
         } else {
             name.extend_from_slice(b" (not found in database)");
-            self.drive_found = false;
             b"badish"
         };
         cat(&[b"<span class=\"log5\">Used Drive", m.g(1), b"</span>: <span class=\"", class, b"\">", &name, b"</span>"])
@@ -1316,7 +1306,7 @@ impl Logchecker {
     }
 
     fn read_offset(&mut self, m: &M) -> Vec<u8> {
-        let class: &[u8] = if self.drive_found {
+        let class: &[u8] = if !self.drives.is_empty() {
             if self.offsets.iter().any(|o| loose_eq(m.g(2), o.as_bytes())) {
                 b"good"
             } else {
@@ -1419,7 +1409,7 @@ impl Logchecker {
     }
 
     fn crc_mismatch(&mut self, a: &[u8], b: &[u8], how: &str) -> &'static [u8] {
-        if loose_eq(a, b) {
+        if a.eq_ignore_ascii_case(b) {
             return b"good";
         }
         self.account_track(&cat(&[b"CRC mismatch: ", a, b" and ", b]), dec(30));

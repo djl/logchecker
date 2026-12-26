@@ -145,3 +145,117 @@ fn closed_stdout_is_not_a_crash() {
     let out = child.wait_with_output().unwrap();
     assert_ne!(out.status.code(), Some(101), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+fn analyze_text(name: &str, log: &str) -> serde_json::Value {
+    let (out, code) = run(&["analyze", &write_tmp(name, log)]);
+    assert_eq!(code, 0);
+    serde_json::from_str(&out).unwrap()
+}
+
+#[test]
+fn checksum_requires_verification() {
+    for input in ["unknown\n", "Log created by: whipper 0.7.2\n", "Log created by: whipper 0.9.0\ninvalid: ["] {
+        assert_eq!(analyze_text("unchecked.log", input)["checksum"], "checksum_missing");
+    }
+    std::fs::copy(format!("{FIX}/xld/03.log"), format!("{}/0", env!("CARGO_TARGET_TMPDIR"))).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_logchecker"))
+        .current_dir(env!("CARGO_TARGET_TMPDIR"))
+        .args(["analyze", "0"])
+        .output().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["checksum"], "checksum_invalid");
+}
+
+#[test]
+fn combined_entries_use_their_own_drive_and_compare_crcs_as_hex() {
+    let original = include_str!("fixtures/logchecker/eac/originals/en_1.log").replace('\r', "");
+    let first = format!("{}No errors occurred\n\nEnd of status report\n", original.split_once("Track  2").unwrap().0);
+    let second = first.lines().filter(|line| !line.starts_with("Used drive")).collect::<Vec<_>>().join("\n")
+        .replace("correction : 102", "correction : 777")
+        .replace("Test CRC 55A13DC8", "Test CRC 00001E02")
+        .replace("Copy CRC 55A13DC8", "Copy CRC 00000100");
+    let v = analyze_text("separate.log", &(first + &second));
+    assert_eq!(v["combined"], true);
+    let details = v["details"].to_string();
+    assert!(details.contains("Could not verify used drive"));
+    assert!(!details.contains("Incorrect read offset"));
+    assert!(details.contains("CRC mismatch: 00001E02 and 00000100"));
+    assert_eq!(v["score"], 29);
+}
+
+const WHIPPER: &str = include_str!("fixtures/logchecker/whipper/originals/whipper_0_9_0.log");
+
+#[test]
+fn whipper_requires_complete_successful_extraction() {
+    for log in [
+        "Log created by: whipper 0.9.0\nRipping phase information:\n  Defeat audio cache: true\n".to_owned(),
+        WHIPPER.replacen("Test CRC:", "Absent:", 1),
+        WHIPPER.replacen("Copy CRC:", "Absent:", 1),
+        WHIPPER.replacen("Status: Copy OK", "Status: Copy aborted", 1),
+        WHIPPER.replacen("Status: Copy OK", "", 1),
+        WHIPPER.replace("No errors occurred", "There were errors"),
+    ] {
+        let v = analyze_text("incomplete.log", &log);
+        assert_eq!(v["score"], 0, "{v}");
+        assert!(!v["details"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn whipper_version_and_zero_offset() {
+    let log = WHIPPER.replace("0.9.0", "0.7.10").replace("TSSTcorp", "Unknown");
+    assert_eq!(analyze_text("offset.log", &log)["score"], 100);
+    for zero in ["0", "0.0", "\"0\""] {
+        let log = log.replace("correction: 6", &format!("correction: {zero}"));
+        assert_eq!(analyze_text("offset.log", &log)["score"], 95);
+    }
+}
+
+#[test]
+fn translate_decodes_original_czech_log() {
+    let path = format!("{FIX}/logchecker/eac/originals/cs_1.log");
+    let expected = include_str!("fixtures/logchecker/eac/utf8/cs/1_en.log");
+    for args in [vec!["translate", &path], vec!["translate", "--language=cs", &path]] {
+        let (out, code) = run(&args);
+        assert_eq!(code, 0);
+        assert_eq!(out.split_once('\n').unwrap().1, expected);
+    }
+}
+
+#[test]
+fn invalid_utf8_is_rejected() {
+    let path = format!("{}/invalid-utf8.log", env!("CARGO_TARGET_TMPDIR"));
+    for bytes in [b"\xef\xbb\xbfabc\xff".as_slice(), b"Log created by: whipper 0.9.0\n\xff"] {
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(run(&["decode", &path]), (String::new(), 1));
+        assert_eq!(run(&["translate", "-l", "cs", &path]), (String::new(), 1));
+        assert!(run(&["analyze", &path]).0.contains("checksum_missing"));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn full_stdout_is_an_error() {
+    let status = Command::new(env!("CARGO_BIN_EXE_logchecker"))
+        .args(["decode", "README.md"])
+        .stdout(std::fs::File::create("/dev/full").unwrap())
+        .stderr(std::process::Stdio::null())
+        .status().unwrap();
+    assert_eq!(status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn paths_preserve_non_utf8_bytes() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let input = OsStr::from_bytes(b"-in\xff");
+    std::fs::write(dir.join(input), "hello").unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_logchecker"))
+        .current_dir(dir)
+        .arg("decode").arg(OsStr::from_bytes(b"-o=out\xfe")).arg("--").arg(input)
+        .status().unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read(dir.join(OsStr::from_bytes(b"out\xfe"))).unwrap(), b"hello");
+}
