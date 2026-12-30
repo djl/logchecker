@@ -98,9 +98,13 @@ fn iconv(charset: &str, data: &[u8]) -> Option<Vec<u8>> {
     let enc = match charset {
         "utf-16" => encoding_rs::UTF_16BE,
         "utf-32" => return utf32be(data),
+        "euc-tw" => return euc_tw(data),
+        "hz-gb-2312" => return hz_gb2312(data),
+        "iso-2022-cn" => return iso_2022(data, b"\x1B$)A", encoding_rs::GBK),
+        "iso-2022-kr" => return iso_2022(data, b"\x1B$)C", encoding_rs::EUC_KR),
         // shortcut: encoding_rs differs from glibc on a few unassigned code points in these
-        // multibyte sets and lacks euc-tw, hz-gb-2312, iso-2022-cn/kr (PHP converts them; we fail).
-        // Upgrade with tables generated from glibc if such logs show up.
+        // multibyte sets, and iso-2022-cn logs designating ISO-IR-165 (ESC $ ) G) fail where
+        // PHP converts them. Upgrade with tables generated from glibc if such logs show up.
         "big5" => encoding_rs::BIG5,
         "euc-jp" => encoding_rs::EUC_JP,
         "euc-kr" | "cp949" | "uhc" => encoding_rs::EUC_KR,
@@ -111,6 +115,140 @@ fn iconv(charset: &str, data: &[u8]) -> Option<Vec<u8>> {
         _ => return None,
     };
     enc.decode_without_bom_handling_and_without_replacement(data).map(|s| s.into_owned().into_bytes())
+}
+
+/// EUC-TW: ASCII, two bytes 0xA1-0xFE (plane 1), or 0x8E, plane byte, two bytes (planes 1-16).
+/// Mappings come from glibc via scripts/gen_multibyte.py.
+fn euc_tw(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = String::with_capacity(data.len());
+    let mut i = 0;
+    while i < data.len() {
+        let b = data[i];
+        if b < 0x80 {
+            out.push(b as char);
+            i += 1;
+            continue;
+        }
+        let (plane, b1, b2) = if b == 0x8E {
+            let (&p, &b1, &b2) = (data.get(i + 1)?, data.get(i + 2)?, data.get(i + 3)?);
+            if !(0xA1..=0xB0).contains(&p) || !(0xA1..=0xFE).contains(&b1) || !(0xA1..=0xFE).contains(&b2) {
+                return None;
+            }
+            i += 4;
+            ((p - 0xA0) as u32, b1, b2)
+        } else {
+            let &b2 = data.get(i + 1)?;
+            if !(0xA1..=0xFE).contains(&b) || !(0xA1..=0xFE).contains(&b2) {
+                return None;
+            }
+            i += 2;
+            (1, b, b2)
+        };
+        let key = (plane << 16) | ((b1 as u32) << 8) | b2 as u32;
+        let table = crate::multibyte_data::EUC_TW;
+        let cp = table.binary_search_by_key(&key, |&(k, _)| k).ok().map(|j| table[j].1)?;
+        out.push(char::from_u32(cp)?);
+    }
+    Some(out.into_bytes())
+}
+
+/// One GB2312-80 / KS C 5601 character via encoding_rs, which matches glibc on these
+/// designated planes. Bytes arrive with the high bit clear (0x21-0x7E), as in HZ/ISO-2022.
+fn plane_char(enc: &'static encoding_rs::Encoding, b1: u8, b2: u8) -> Option<char> {
+    let bytes = [b1 | 0x80, b2 | 0x80];
+    let (s, _, errors) = enc.decode(&bytes);
+    let mut chars = s.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if !errors => Some(c),
+        _ => None,
+    }
+}
+
+/// HZ-GB-2312 (RFC 1843): `~{` starts a GB run, `~}` ends it, `~~` is a literal `~`,
+/// `~\n` is a line continuation. Anything else after `~` is invalid, as in glibc.
+fn hz_gb2312(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = String::with_capacity(data.len());
+    let mut i = 0;
+    let mut gb = false;
+    while i < data.len() {
+        let b = data[i];
+        if gb {
+            if b == b'~' {
+                if data.get(i + 1) != Some(&b'}') {
+                    return None;
+                }
+                gb = false;
+                i += 2;
+            } else if (0x21..=0x7E).contains(&b) {
+                let &b2 = data.get(i + 1)?;
+                if !(0x21..=0x7E).contains(&b2) {
+                    return None;
+                }
+                out.push(plane_char(encoding_rs::GBK, b, b2)?);
+                i += 2;
+            } else {
+                return None;
+            }
+        } else if b == b'~' {
+            match data.get(i + 1) {
+                Some(b'~') => out.push('~'),
+                Some(b'{') => gb = true,
+                Some(b'\n') => {}
+                _ => return None,
+            }
+            i += 2;
+        } else if b < 0x80 {
+            out.push(b as char);
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+    Some(out.into_bytes())
+}
+
+/// ISO-2022-CN / ISO-2022-KR: `designation` (ESC $ ) A or ESC $ ) C) loads the plane,
+/// SO (0x0E) shifts to it, SI (0x0F) shifts back to ASCII.
+fn iso_2022(data: &[u8], designation: &[u8; 4], enc: &'static encoding_rs::Encoding) -> Option<Vec<u8>> {
+    let mut out = String::with_capacity(data.len());
+    let mut i = 0;
+    let mut designated = false;
+    let mut shifted = false;
+    while i < data.len() {
+        let b = data[i];
+        if b == 0x1B {
+            if data.get(i..i + 4) != Some(designation.as_slice()) {
+                return None;
+            }
+            designated = true;
+            i += 4;
+        } else if b == 0x0E {
+            if !designated {
+                return None;
+            }
+            shifted = true;
+            i += 1;
+        } else if b == 0x0F {
+            shifted = false;
+            i += 1;
+        } else if !shifted {
+            if b >= 0x80 {
+                return None;
+            }
+            out.push(b as char);
+            i += 1;
+        } else if (0x21..=0x7E).contains(&b) {
+            let &b2 = data.get(i + 1)?;
+            if !(0x21..=0x7E).contains(&b2) {
+                return None;
+            }
+            out.push(plane_char(enc, b, b2)?);
+            i += 2;
+        } else {
+            return None;
+        }
+    }
+    Some(out.into_bytes())
 }
 
 fn utf32be(data: &[u8]) -> Option<Vec<u8>> {
@@ -137,6 +275,27 @@ mod tests {
         assert_eq!(iconv("windows-1251", b"\xCF\xF0"), Some("Пр".as_bytes().to_vec()));
         assert_eq!(iconv("windows-1252", b"\x81"), None);
         assert_eq!(iconv("ascii", b"\x80"), None);
+    }
+
+    /// Encoded forms confirmed against glibc iconv when the decoder was written.
+    #[test]
+    fn iconv_exotic_multibyte() {
+        let utf8 = "中文測試".as_bytes();
+        assert_eq!(iconv("euc-tw", b"\xC4\xE3\xC5\xC6\xE0\xC1\xE6\xDC"), Some(utf8.to_vec()));
+        // The same text as HZ-GB-2312 and ISO-2022-CN (simplified spelling, GB2312-80).
+        let utf8_gb = "中文测试".as_bytes();
+        assert_eq!(iconv("hz-gb-2312", b"~{VPND2bJT~}"), Some(utf8_gb.to_vec()));
+        assert_eq!(iconv("hz-gb-2312", b"a~~b~{VP~}c~\n"), Some("a~b中c".as_bytes().to_vec()));
+        assert_eq!(iconv("iso-2022-cn", b"\x1B$)A\x0EVPND2bJT\x0F"), Some(utf8_gb.to_vec()));
+        let utf8_kr = "한국어시험".as_bytes();
+        assert_eq!(iconv("iso-2022-kr", b"\x1B$)C\x0EGQ19>n=CGh\x0F"), Some(utf8_kr.to_vec()));
+        // Invalid input fails the whole log, like PHP's iconv returning false.
+        assert_eq!(iconv("euc-tw", b"\x8E\xB1\xA1"), None); // truncated 4-byte form
+        assert_eq!(iconv("euc-tw", b"\xFF\xA1"), None); // bad lead byte
+        assert_eq!(iconv("hz-gb-2312", b"~x"), None);
+        assert_eq!(iconv("hz-gb-2312", b"~{V~}"), None); // odd GB byte count
+        assert_eq!(iconv("iso-2022-cn", b"\x1B$)G\x0EVPND\x0F"), None); // ISO-IR-165 unsupported
+        assert_eq!(iconv("iso-2022-kr", b"\x0EGQ\x0F"), None); // SO before designation
     }
 
     #[test]

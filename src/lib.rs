@@ -1,6 +1,7 @@
 pub mod charset;
 pub mod checksum;
 mod codepages;
+mod multibyte_data;
 pub mod php;
 pub mod ripper;
 pub mod translator;
