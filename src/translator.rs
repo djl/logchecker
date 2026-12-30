@@ -21,6 +21,7 @@ fn load(code: &str) -> Option<Map<String, Value>> {
     serde_json::from_str(language_file(code)?).ok()
 }
 
+#[derive(Clone)]
 pub struct Language {
     pub code: String,
     pub name: String,
@@ -76,18 +77,22 @@ fn rules(code: &str) -> Result<&'static [(Regex, String)], String> {
 
 /// Translator::getLanguage. None is UnknownLanguageException.
 pub fn get_language(log: &str) -> Option<Language> {
-    let master = load("master").unwrap();
-    for (code, lang) in &master {
-        for s in lang["eac_strings"].as_array().unwrap() {
-            let re = RegexBuilder::new(&regex::escape(s.as_str().unwrap())).case_insensitive(true).build().unwrap();
-            if re.is_match(log) {
-                return Some(Language {
-                    code: code.clone(),
-                    name: lang["name"].as_str().unwrap().into(),
-                    name_english: lang["name_english"].as_str().unwrap().into(),
-                });
+    // The (pattern, language) table in master.json order, compiled once per process.
+    static RULES: LazyLock<Vec<(Regex, Language)>> = LazyLock::new(|| {
+        let master = load("master").unwrap();
+        let mut out = Vec::new();
+        for (code, lang) in &master {
+            let entry = Language {
+                code: code.clone(),
+                name: lang["name"].as_str().unwrap().into(),
+                name_english: lang["name_english"].as_str().unwrap().into(),
+            };
+            for s in lang["eac_strings"].as_array().unwrap() {
+                let re = RegexBuilder::new(&regex::escape(s.as_str().unwrap())).case_insensitive(true).build().unwrap();
+                out.push((re, entry.clone()));
             }
         }
-    }
-    None
+        out
+    });
+    RULES.iter().find_map(|(re, lang)| re.is_match(log).then(|| lang.clone()))
 }
