@@ -86,7 +86,8 @@ fn run() -> Result<ExitCode, String> {
             "-V" | "--version" if inline.is_none() => return version(),
             "-h" | "--help" if inline.is_none() => return help(),
             "-o" | "-l" | "--language" if name == "-o" || cmd == "translate" => {
-                let value = inline.or_else(|| args.next())
+                let value = inline
+                    .or_else(|| args.next())
                     .ok_or_else(|| format!("The \"{name}\" option requires a value."))?;
                 if name == "-o" {
                     output = Some(Path::new(value));
@@ -118,7 +119,8 @@ fn run() -> Result<ExitCode, String> {
         json.into_bytes()
     } else {
         let raw = std::fs::read(file).map_err(read_error)?;
-        let log = charset::decode_encoding(&raw).map_err(|()| "Could not properly decode log encoding")?;
+        let log = charset::decode_encoding(&raw)
+            .map_err(|()| "Could not properly decode log encoding")?;
         if cmd == "translate" {
             translate(&log, language, output.is_none())?
         } else {
@@ -138,8 +140,12 @@ fn translate(log: &[u8], language: Option<&str>, announce: bool) -> Result<Vec<u
     let (code, label) = match language {
         Some(code) => (code, code.to_owned()),
         None => {
-            detected = translator::get_language(text).ok_or("Could not determine language of EAC log")?;
-            (detected.code.as_str(), format!("{} ({})", detected.name, detected.name_english))
+            detected =
+                translator::get_language(text).ok_or("Could not determine language of EAC log")?;
+            (
+                detected.code.as_str(),
+                format!("{} ({})", detected.name, detected.name_english),
+            )
         }
     };
     let translated = translator::translate(text, code)?;

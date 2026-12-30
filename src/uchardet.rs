@@ -29,7 +29,11 @@ struct CodingStateMachine {
 
 impl CodingStateMachine {
     fn new(model: &'static SmModel) -> Self {
-        Self { current_state: E_START, current_char_len: 0, model }
+        Self {
+            current_state: E_START,
+            current_char_len: 0,
+            model,
+        }
     }
 
     fn next_state(&mut self, c: u8) -> usize {
@@ -37,7 +41,9 @@ impl CodingStateMachine {
         if self.current_state == E_START {
             self.current_char_len = self.model.char_len_table[byte_cls] as usize;
         }
-        self.current_state = self.model.state_table[self.current_state * self.model.class_factor + byte_cls] as usize;
+        self.current_state = self.model.state_table
+            [self.current_state * self.model.class_factor + byte_cls]
+            as usize;
         self.current_state
     }
 }
@@ -137,7 +143,11 @@ struct Utf8Prober {
 
 impl Utf8Prober {
     fn new() -> Self {
-        Self { coding_sm: CodingStateMachine::new(&UTF8SMMODEL), state: ProbingState::Detecting, num_of_mb_char: 0 }
+        Self {
+            coding_sm: CodingStateMachine::new(&UTF8SMMODEL),
+            state: ProbingState::Detecting,
+            num_of_mb_char: 0,
+        }
     }
 
     fn handle_data(&mut self, buf: &[u8]) -> ProbingState {
@@ -179,15 +189,31 @@ struct CharDistributionAnalysis {
 }
 
 impl CharDistributionAnalysis {
-    fn new(char_to_freq_order: &'static [i16], typical_distribution_ratio: f32, get_order: fn(u8, u8) -> i32) -> Self {
-        Self { freq_chars: 0, total_chars: 0, char_to_freq_order, typical_distribution_ratio, get_order }
+    fn new(
+        char_to_freq_order: &'static [i16],
+        typical_distribution_ratio: f32,
+        get_order: fn(u8, u8) -> i32,
+    ) -> Self {
+        Self {
+            freq_chars: 0,
+            total_chars: 0,
+            char_to_freq_order,
+            typical_distribution_ratio,
+            get_order,
+        }
     }
 
     fn handle_one_char(&mut self, b0: u8, b1: u8, char_len: usize) {
-        let order = if char_len == 2 { (self.get_order)(b0, b1) } else { -1 };
+        let order = if char_len == 2 {
+            (self.get_order)(b0, b1)
+        } else {
+            -1
+        };
         if order >= 0 {
             self.total_chars += 1;
-            if (order as usize) < self.char_to_freq_order.len() && 512 > self.char_to_freq_order[order as usize] {
+            if (order as usize) < self.char_to_freq_order.len()
+                && 512 > self.char_to_freq_order[order as usize]
+            {
                 self.freq_chars += 1;
             }
         }
@@ -222,7 +248,13 @@ struct JapaneseContextAnalysis {
 
 impl JapaneseContextAnalysis {
     fn new(get_order: fn(u8, u8) -> i32) -> Self {
-        Self { rel_sample: [0; 6], total_rel: 0, last_char_order: -1, done: false, get_order }
+        Self {
+            rel_sample: [0; 6],
+            total_rel: 0,
+            last_char_order: -1,
+            done: false,
+            get_order,
+        }
     }
 
     fn handle_one_char(&mut self, b0: u8, b1: u8, char_len: usize) {
@@ -232,10 +264,15 @@ impl JapaneseContextAnalysis {
         if self.done {
             return;
         }
-        let order = if char_len == 2 { (self.get_order)(b0, b1) } else { -1 };
+        let order = if char_len == 2 {
+            (self.get_order)(b0, b1)
+        } else {
+            -1
+        };
         if order != -1 && self.last_char_order != -1 {
             self.total_rel += 1;
-            self.rel_sample[JP2_CHAR_CONTEXT[self.last_char_order as usize][order as usize] as usize] += 1;
+            self.rel_sample
+                [JP2_CHAR_CONTEXT[self.last_char_order as usize][order as usize] as usize] += 1;
         }
         self.last_char_order = order;
     }
@@ -269,15 +306,27 @@ fn sjis_order(b0: u8, b1: u8) -> i32 {
 }
 
 fn eucjp_order(b0: u8, b1: u8) -> i32 {
-    if b0 >= 0xa0 { 94 * (b0 as i32 - 0xa1) + b1 as i32 - 0xa1 } else { -1 }
+    if b0 >= 0xa0 {
+        94 * (b0 as i32 - 0xa1) + b1 as i32 - 0xa1
+    } else {
+        -1
+    }
 }
 
 fn gb2312_order(b0: u8, b1: u8) -> i32 {
-    if b0 >= 0xb0 && b1 >= 0xa1 { 94 * (b0 as i32 - 0xb0) + b1 as i32 - 0xa1 } else { -1 }
+    if b0 >= 0xb0 && b1 >= 0xa1 {
+        94 * (b0 as i32 - 0xb0) + b1 as i32 - 0xa1
+    } else {
+        -1
+    }
 }
 
 fn euckr_order(b0: u8, b1: u8) -> i32 {
-    if b0 >= 0xb0 { 94 * (b0 as i32 - 0xb0) + b1 as i32 - 0xa1 } else { -1 }
+    if b0 >= 0xb0 {
+        94 * (b0 as i32 - 0xb0) + b1 as i32 - 0xa1
+    } else {
+        -1
+    }
 }
 
 fn big5_order(b0: u8, b1: u8) -> i32 {
@@ -293,15 +342,27 @@ fn big5_order(b0: u8, b1: u8) -> i32 {
 }
 
 fn euctw_order(b0: u8, b1: u8) -> i32 {
-    if b0 >= 0xc4 { 94 * (b0 as i32 - 0xc4) + b1 as i32 - 0xa1 } else { -1 }
+    if b0 >= 0xc4 {
+        94 * (b0 as i32 - 0xc4) + b1 as i32 - 0xa1
+    } else {
+        -1
+    }
 }
 
 fn sjis_cntx_order(b0: u8, b1: u8) -> i32 {
-    if b0 == 0x82 && (0x9f..=0xf1).contains(&b1) { (b1 - 0x9f) as i32 } else { -1 }
+    if b0 == 0x82 && (0x9f..=0xf1).contains(&b1) {
+        (b1 - 0x9f) as i32
+    } else {
+        -1
+    }
 }
 
 fn eucjp_cntx_order(b0: u8, b1: u8) -> i32 {
-    if b0 == 0xa4 && (0xa1..=0xf3).contains(&b1) { (b1 - 0xa1) as i32 } else { -1 }
+    if b0 == 0xa4 && (0xa1..=0xf3).contains(&b1) {
+        (b1 - 0xa1) as i32
+    } else {
+        -1
+    }
 }
 
 struct CjkProber {
@@ -352,7 +413,11 @@ impl CjkProber {
         let distrib_cf = self.distribution_analyser.get_confidence();
         if let Some(ctx) = &self.context_analyser {
             let contxt_cf = ctx.get_confidence();
-            if contxt_cf > distrib_cf { contxt_cf } else { distrib_cf }
+            if contxt_cf > distrib_cf {
+                contxt_cf
+            } else {
+                distrib_cf
+            }
         } else {
             distrib_cf
         }
@@ -520,7 +585,11 @@ impl MbcsGroupProber {
                 self.best_guess = 0;
             }
         }
-        if self.best_guess == 0 { "UTF-8" } else { self.cjk[(self.best_guess - 1) as usize].charset_name }
+        if self.best_guess == 0 {
+            "UTF-8"
+        } else {
+            self.cjk[(self.best_guess - 1) as usize].charset_name
+        }
     }
 }
 
@@ -592,11 +661,13 @@ impl SingleByteCharSetProber {
 
     fn get_confidence(&self) -> f32 {
         if self.total_seqs > 0 {
-            let mut r = 1.0_f32 * (self.seq_counters[3] as f32) / (self.total_seqs as f32)
+            let mut r = 1.0_f32 * (self.seq_counters[3] as f32)
+                / (self.total_seqs as f32)
                 / self.model.typical_positive_ratio;
             r = r * ((self.seq_counters[3] as f32) + (self.seq_counters[2] as f32) / 4.0_f32)
                 / (self.total_char as f32);
-            r = r * (self.total_char.wrapping_sub(self.ctrl_char) as f32) / (self.total_char as f32);
+            r = r * (self.total_char.wrapping_sub(self.ctrl_char) as f32)
+                / (self.total_char as f32);
             r = r * (self.freq_char as f32) / (self.total_char as f32);
             if r >= 1.0_f32 {
                 r = 0.99_f32;
@@ -616,7 +687,12 @@ struct HebrewProber {
 
 impl HebrewProber {
     fn new() -> Self {
-        Self { final_char_logical_score: 0, final_char_visual_score: 0, prev: b' ', before_prev: b' ' }
+        Self {
+            final_char_logical_score: 0,
+            final_char_visual_score: 0,
+            prev: b' ',
+            before_prev: b' ',
+        }
     }
 
     fn is_final(c: u8) -> bool {
@@ -627,7 +703,12 @@ impl HebrewProber {
         matches!(c, 0xeb | 0xee | 0xf0 | 0xf4)
     }
 
-    fn handle_data(&mut self, buf: &[u8], logical_state: ProbingState, visual_state: ProbingState) -> ProbingState {
+    fn handle_data(
+        &mut self,
+        buf: &[u8],
+        logical_state: ProbingState,
+        visual_state: ProbingState,
+    ) -> ProbingState {
         if logical_state == ProbingState::NotMe && visual_state == ProbingState::NotMe {
             return ProbingState::NotMe;
         }
@@ -687,8 +768,16 @@ impl SbcsGroupProber {
             probers.push(Some(SingleByteCharSetProber::new(m, false, false)));
         }
         probers.push(None); // slot 10: HebrewProber
-        probers.push(Some(SingleByteCharSetProber::new(&WIN1255MODEL, false, true))); // slot 11: logical
-        probers.push(Some(SingleByteCharSetProber::new(&WIN1255MODEL, true, true))); // slot 12: visual
+        probers.push(Some(SingleByteCharSetProber::new(
+            &WIN1255MODEL,
+            false,
+            true,
+        ))); // slot 11: logical
+        probers.push(Some(SingleByteCharSetProber::new(
+            &WIN1255MODEL,
+            true,
+            true,
+        ))); // slot 12: visual
         for &m in &SBCS_MODELS_AFTER_HEBREW {
             probers.push(Some(SingleByteCharSetProber::new(m, false, false)));
         }
@@ -785,14 +874,19 @@ struct Latin1Prober {
 
 impl Latin1Prober {
     fn new() -> Self {
-        Self { state: ProbingState::Detecting, last_char_class: 1, freq_counter: [0; 4] }
+        Self {
+            state: ProbingState::Detecting,
+            last_char_class: 1,
+            freq_counter: [0; 4],
+        }
     }
 
     fn handle_data(&mut self, buf: &[u8]) -> ProbingState {
         let new_buf = filter_with_english_letters(buf);
         for &b in &new_buf {
             let char_class = LATIN1_CHAR_TO_CLASS[b as usize];
-            let freq = LATIN1_CLASS_MODEL[(self.last_char_class as usize) * 8 + (char_class as usize)];
+            let freq =
+                LATIN1_CLASS_MODEL[(self.last_char_class as usize) * 8 + (char_class as usize)];
             if freq == 0 {
                 self.state = ProbingState::NotMe;
                 break;
@@ -1017,7 +1111,10 @@ impl UniversalDetector {
                         let sbcs = self.sbcs.as_mut().unwrap();
                         (sbcs.get_charset_name(), sbcs.get_confidence())
                     }
-                    _ => ("WINDOWS-1252", self.latin1.as_ref().unwrap().get_confidence()),
+                    _ => (
+                        "WINDOWS-1252",
+                        self.latin1.as_ref().unwrap().get_confidence(),
+                    ),
                 };
             }
         }

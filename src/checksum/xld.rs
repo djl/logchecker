@@ -8,11 +8,13 @@ const LOGCHECKER_MIN_VERSION: &str = "20121027";
 const BEGIN_SIGNATURE: &str = "\n-----BEGIN XLD SIGNATURE-----\n";
 const END_SIGNATURE: &str = "\n-----END XLD SIGNATURE-----\n";
 
-const INITIAL_STATE: [u32; 8] =
-    [0x1D95E3A4, 0x06520EF5, 0x3A9CFB75, 0x6104BCAE, 0x09CEDA82, 0xBA55E60B, 0xEAEC16C6, 0xEB19AF15];
+const INITIAL_STATE: [u32; 8] = [
+    0x1D95E3A4, 0x06520EF5, 0x3A9CFB75, 0x6104BCAE, 0x09CEDA82, 0xBA55E60B, 0xEAEC16C6, 0xEB19AF15,
+];
 
-pub const SHA256_STANDARD_STATE: [u32; 8] =
-    [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];
+pub const SHA256_STANDARD_STATE: [u32; 8] = [
+    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
+];
 
 const ROUND_CONSTANTS: [u32; 64] = [
     0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
@@ -25,8 +27,9 @@ const ROUND_CONSTANTS: [u32; 64] = [
     0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2,
 ];
 
-const MAGIC_CONSTANTS: [u32; 8] =
-    [0x99036946, 0xE99DB8E7, 0xE3AE2FA7, 0x0A339740, 0xF06EB6A9, 0x92FF9B65, 0x028F7873, 0x9070E316];
+const MAGIC_CONSTANTS: [u32; 8] = [
+    0x99036946, 0xE99DB8E7, 0xE3AE2FA7, 0x0A339740, 0xF06EB6A9, 0x92FF9B65, 0x028F7873, 0x9070E316,
+];
 
 const XLD_ALPHABET: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._";
 
@@ -100,7 +103,10 @@ pub fn sha256_with_state(data: &[u8], mut state: [u32; 8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
         for i in 0..64 {
@@ -109,7 +115,11 @@ pub fn sha256_with_state(data: &[u8], mut state: [u32; 8]) -> [u8; 32] {
             let t2 = s0.wrapping_add(maj);
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ (!e & g);
-            let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(ROUND_CONSTANTS[i]).wrapping_add(w[i]);
+            let t1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(ROUND_CONSTANTS[i])
+                .wrapping_add(w[i]);
             h = g;
             g = f;
             f = e;
@@ -173,7 +183,10 @@ fn scramble(data: &[u8]) -> Vec<u8> {
 fn base64_xld(data: &[u8]) -> String {
     let mut out = String::new();
     for chunk in data.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
         for i in 0..=chunk.len() {
             out.push(XLD_ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
         }

@@ -22,14 +22,23 @@ enum V {
 impl V {
     fn from_yaml(y: &Yaml) -> V {
         match y {
-            Yaml::Real(s) => s.parse().map_or_else(|_| V::Str(s.clone().into_bytes()), V::Float),
+            Yaml::Real(s) => s
+                .parse()
+                .map_or_else(|_| V::Str(s.clone().into_bytes()), V::Float),
             Yaml::Integer(i) => V::Int(*i),
             Yaml::String(s) => V::Str(s.clone().into_bytes()),
             Yaml::Boolean(b) => V::Bool(*b),
-            Yaml::Array(a) => {
-                V::Map(a.iter().enumerate().map(|(i, v)| (i.to_string().into_bytes(), V::from_yaml(v))).collect())
-            }
-            Yaml::Hash(h) => V::Map(h.iter().map(|(k, v)| (V::from_yaml(k).interp(), V::from_yaml(v))).collect()),
+            Yaml::Array(a) => V::Map(
+                a.iter()
+                    .enumerate()
+                    .map(|(i, v)| (i.to_string().into_bytes(), V::from_yaml(v)))
+                    .collect(),
+            ),
+            Yaml::Hash(h) => V::Map(
+                h.iter()
+                    .map(|(k, v)| (V::from_yaml(k).interp(), V::from_yaml(v)))
+                    .collect(),
+            ),
             _ => V::Null,
         }
     }
@@ -48,7 +57,10 @@ impl V {
 
     fn get(&self, k: &str) -> &V {
         match self {
-            V::Map(m) => m.iter().find(|(kk, _)| kk == k.as_bytes()).map_or(&V::Null, |(_, v)| v),
+            V::Map(m) => m
+                .iter()
+                .find(|(kk, _)| kk == k.as_bytes())
+                .map_or(&V::Null, |(_, v)| v),
             _ => &V::Null,
         }
     }
@@ -130,9 +142,18 @@ fn yaml_quote(s: &[u8]) -> Vec<u8> {
 
 /// Seconds since the epoch for a YAML timestamp (what Symfony returns for unquoted dates).
 fn timestamp(s: &str) -> Option<i64> {
-    let re = re!(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:(?:[Tt]|[ \t]+)(\d{1,2}):(\d{2}):(\d{2})(?:\.\d*)?[ \t]*(Z|[-+]\d{1,2}(?::?\d{2})?)?)?$");
+    let re = re!(
+        r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:(?:[Tt]|[ \t]+)(\d{1,2}):(\d{2}):(\d{2})(?:\.\d*)?[ \t]*(Z|[-+]\d{1,2}(?::?\d{2})?)?)?$"
+    );
     let c = re.captures(s.as_bytes())?;
-    let n = |i: usize| c.get(i).map_or(0, |m| std::str::from_utf8(m.as_bytes()).unwrap().parse::<i64>().unwrap());
+    let n = |i: usize| {
+        c.get(i).map_or(0, |m| {
+            std::str::from_utf8(m.as_bytes())
+                .unwrap()
+                .parse::<i64>()
+                .unwrap()
+        })
+    };
     let (y, mo, d) = (n(1), n(2), n(3));
     // Days from civil (Howard Hinnant).
     let y2 = if mo <= 2 { y - 1 } else { y };
@@ -143,8 +164,16 @@ fn timestamp(s: &str) -> Option<i64> {
     let mut t = days * 86400 + n(4) * 3600 + n(5) * 60 + n(6);
     if let Some(tz) = c.get(7).map(|m| m.as_bytes()).filter(|z| *z != b"Z") {
         let sign = if tz[0] == b'-' { -1 } else { 1 };
-        let digits: Vec<u8> = tz[1..].iter().filter(|b| b.is_ascii_digit()).copied().collect();
-        let (h, m) = if digits.len() <= 2 { (&digits[..], &b""[..]) } else { digits.split_at(digits.len() - 2) };
+        let digits: Vec<u8> = tz[1..]
+            .iter()
+            .filter(|b| b.is_ascii_digit())
+            .copied()
+            .collect();
+        let (h, m) = if digits.len() <= 2 {
+            (&digits[..], &b""[..])
+        } else {
+            digits.split_at(digits.len() - 2)
+        };
         let p = |x: &[u8]| std::str::from_utf8(x).unwrap().parse::<i64>().unwrap_or(0);
         t -= sign * (p(h) * 3600 + p(m) * 60);
     }
@@ -163,24 +192,41 @@ fn gmdate(t: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
 }
 
 pub(crate) fn parse(lc: &mut Logchecker) {
     let raw = lc.raw_log().to_vec();
     if let Some(c) = re!(r"whipper ([0-9]+\.[0-9]+\.[0-9]+)").captures(&raw)
-        && version_compare("0.7.3", &String::from_utf8_lossy(&c[1])) == 1 {
-            lc.account(b"Logs must be produced by whipper 0.7.3+.", 100, None, false, false);
-            return;
-        }
+        && version_compare("0.7.3", &String::from_utf8_lossy(&c[1])) == 1
+    {
+        lc.account(
+            b"Logs must be produced by whipper 0.7.3+.",
+            100,
+            None,
+            false,
+            false,
+        );
+        return;
+    }
     // Whipper 0.7.x can write invalid YAML (unescaped values), so quote these.
     let (log, _) = rep_cb(re!(r"  (Release|Album): (.+)"), &raw, 0, |m| {
         [b"  ", m.g(1), b": ", &yaml_quote(m.g(2))].concat()
     });
     // Symfony would parse CRCs that start with 0 as octals.
-    let (log, _) = rep_cb(re!(r"CRC: ([A-Za-z0-9]+)"), &log, 0, |m| [b"CRC: \"", m.g(1), b"\""].concat());
+    let (log, _) = rep_cb(re!(r"CRC: ([A-Za-z0-9]+)"), &log, 0, |m| {
+        [b"CRC: \"", m.g(1), b"\""].concat()
+    });
 
-    let parsed = std::str::from_utf8(&log).ok().filter(|s| !has_alias(s)).and_then(|s| YamlLoader::load_from_str(s).ok());
+    let parsed = std::str::from_utf8(&log)
+        .ok()
+        .filter(|s| !has_alias(s))
+        .and_then(|s| YamlLoader::load_from_str(s).ok());
     let mut y = match parsed.as_deref() {
         Some([doc, ..]) if matches!(doc, Yaml::Hash(_)) => V::from_yaml(doc),
         _ => {
@@ -194,14 +240,25 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     lc.set_ripper_version(version.clone());
     // Releases before 0.7.3 used octal track numbers, which merge tracks 08 and 09.
     let version = version.unwrap_or_default();
-    if V::Str(version.clone()).empty() || version_compare("0.7.3", &String::from_utf8_lossy(&version)) == 1 {
-        lc.account(b"Logs must be produced by whipper 0.7.3+", 100, None, false, false);
+    if V::Str(version.clone()).empty()
+        || version_compare("0.7.3", &String::from_utf8_lossy(&version)) == 1
+    {
+        lc.account(
+            b"Logs must be produced by whipper 0.7.3+",
+            100,
+            None,
+            false,
+            false,
+        );
         return;
     }
 
     if let V::Str(s) = y.get("Log created by") {
         let s = re!(r"^(whipper) ([^\s]+)")
-            .replace(s, &b"<span class='good'>${1}</span> <span class='log1'>${2}</span>"[..])
+            .replace(
+                s,
+                &b"<span class='good'>${1}</span> <span class='log1'>${2}</span>"[..],
+            )
             .into_owned();
         y.set("Log created by", V::Str(s));
     }
@@ -220,8 +277,17 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     let drive = y.get(key).get("Drive").clone();
     let offset = y.get(key).get("Read offset correction").clone();
     let drive_s = drive.interp();
-    if crate::logchecker::FAKE_DRIVES.iter().any(|d| loose_eq(d, php::trim_bytes(&drive_s))) {
-        lc.account(&[b"Virtual drive used: ", &drive_s[..]].concat(), 20, None, false, false);
+    if crate::logchecker::FAKE_DRIVES
+        .iter()
+        .any(|d| loose_eq(d, php::trim_bytes(&drive_s)))
+    {
+        lc.account(
+            &[b"Virtual drive used: ", &drive_s[..]].concat(),
+            20,
+            None,
+            false,
+            false,
+        );
         y.get_mut(key).set("Drive", span("bad", &drive_s));
     } else {
         lc.get_drives(&drive_s);
@@ -230,7 +296,11 @@ pub(crate) fn parse(lc: &mut Logchecker) {
         let offset_s = offset.interp();
         if !lc.drives().is_empty() {
             drive_class = "good";
-            if lc.offsets().iter().any(|o| loose_eq(&offset_s, o.as_bytes())) {
+            if lc
+                .offsets()
+                .iter()
+                .any(|o| loose_eq(&offset_s, o.as_bytes()))
+            {
                 offset_class = "good";
             } else {
                 offset_class = "bad";
@@ -259,8 +329,13 @@ pub(crate) fn parse(lc: &mut Logchecker) {
             V::Str(s) => cmp_str_num(s, Num::Int(0)).is_gt(),
             _ => false,
         };
-        let offset_s = if positive { [b"+", &offset_s[..]].concat() } else { offset_s };
-        y.get_mut(key).set("Read offset correction", span(offset_class, &offset_s));
+        let offset_s = if positive {
+            [b"+", &offset_s[..]].concat()
+        } else {
+            offset_s
+        };
+        y.get_mut(key)
+            .set("Read offset correction", span(offset_class, &offset_s));
     }
 
     let defeat = y.get(key).get("Defeat audio cache").clone();
@@ -271,18 +346,34 @@ pub(crate) fn parse(lc: &mut Logchecker) {
         _ => ("false", "bad"),
     };
     if class == "bad" {
-        lc.account(b"\"Defeat audio cache\" should be Yes/true", 10, None, false, false);
+        lc.account(
+            b"\"Defeat audio cache\" should be Yes/true",
+            10,
+            None,
+            false,
+            false,
+        );
     }
-    y.get_mut(key).set("Defeat audio cache", span(class, value.as_bytes()));
+    y.get_mut(key)
+        .set("Defeat audio cache", span(class, value.as_bytes()));
     let overread = match y.get(key).get("Overread into lead-out") {
-        V::Bool(b) => V::Str(if *b { b"true".to_vec() } else { b"false".to_vec() }),
+        V::Bool(b) => V::Str(if *b {
+            b"true".to_vec()
+        } else {
+            b"false".to_vec()
+        }),
         v => v.clone(),
     };
-    y.get_mut(key).set("Overread into lead-out", span("log4", &overread.interp()));
+    y.get_mut(key)
+        .set("Overread into lead-out", span("log4", &overread.interp()));
 
     // CD Metadata
     let key = "CD metadata";
-    let release_key = if y.get(key).isset("Release") { "Release" } else { "Album" };
+    let release_key = if y.get(key).isset("Release") {
+        "Release"
+    } else {
+        "Album"
+    };
     if let V::Str(s) = y.get(key).get(release_key).clone() {
         y.get_mut(key).set(release_key, span("log4", &s));
     } else {
@@ -332,7 +423,19 @@ pub(crate) fn parse(lc: &mut Logchecker) {
             invalid_crc = true;
             "bad"
         } else if test != copy {
-            lc.account(&[b"CRC mismatch: ", &test.interp()[..], b" and ", &copy.interp()].concat(), 30, None, false, false);
+            lc.account(
+                &[
+                    b"CRC mismatch: ",
+                    &test.interp()[..],
+                    b" and ",
+                    &copy.interp(),
+                ]
+                .concat(),
+                30,
+                None,
+                false,
+                false,
+            );
             "bad"
         } else {
             "good"
@@ -345,7 +448,13 @@ pub(crate) fn parse(lc: &mut Logchecker) {
         let class = if copied { "good" } else { "bad" };
         let v = span(class, &t.get("Status").interp());
         t.set("Status", v);
-        for f in ["Filename", "Pre-gap length", "Peak level", "Extraction speed", "Extraction quality"] {
+        for f in [
+            "Filename",
+            "Pre-gap length",
+            "Peak level",
+            "Extraction speed",
+            "Extraction quality",
+        ] {
             if t.isset(f) {
                 let v = span("log3", &t.get(f).interp());
                 t.set(f, v);
@@ -356,12 +465,23 @@ pub(crate) fn parse(lc: &mut Logchecker) {
                 continue;
             }
             let a = t.get_mut(ar);
-            let class = if a.get("Result").is_str("Found, exact match") { "good" } else { "badish" };
+            let class = if a.get("Result").is_str("Found, exact match") {
+                "good"
+            } else {
+                "badish"
+            };
             let v = span(class, &a.get("Result").interp());
             a.set("Result", v);
             if a.isset("Local CRC") && a.isset("Remote CRC") {
-                let class = if a.get("Local CRC") == a.get("Remote CRC") { "goodish" } else { "badish" };
-                let (l, r) = (span(class, &a.get("Local CRC").interp()), span(class, &a.get("Remote CRC").interp()));
+                let class = if a.get("Local CRC") == a.get("Remote CRC") {
+                    "goodish"
+                } else {
+                    "badish"
+                };
+                let (l, r) = (
+                    span(class, &a.get("Local CRC").interp()),
+                    span(class, &a.get("Remote CRC").interp()),
+                );
                 a.set("Local CRC", l);
                 a.set("Remote CRC", r);
             }
@@ -371,17 +491,40 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     // Conclusive status report
     let key = "Conclusive status report";
     let s = y.get_mut(key);
-    let class = if s.get("AccurateRip summary").is_str("All tracks accurately ripped") { "good" } else { "badish" };
+    let class = if s
+        .get("AccurateRip summary")
+        .is_str("All tracks accurately ripped")
+    {
+        "good"
+    } else {
+        "badish"
+    };
     let v = span(class, &s.get("AccurateRip summary").interp());
     s.set("AccurateRip summary", v);
-    let health = if s.isset("Health Status") { "Health Status" } else { "Health status" };
+    let health = if s.isset("Health Status") {
+        "Health Status"
+    } else {
+        "Health status"
+    };
     let healthy = s.get(health).is_str("No errors occurred");
     if failed_copy {
-        lc.account(b"Track copy failed or status missing", 0, Some(0), false, false);
+        lc.account(
+            b"Track copy failed or status missing",
+            0,
+            Some(0),
+            false,
+            false,
+        );
     } else if invalid_crc {
         lc.account(b"Missing or invalid track CRC", 0, Some(0), false, false);
     } else if !healthy {
-        lc.account(b"Extraction failed or health status missing", 0, Some(0), false, false);
+        lc.account(
+            b"Extraction failed or health status missing",
+            0,
+            Some(0),
+            false,
+            false,
+        );
     }
     let class = if healthy { "good" } else { "bad" };
     let v = span(class, &s.get(health).interp());
@@ -394,12 +537,22 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     };
 
     let mut out = Vec::new();
-    let w = |out: &mut Vec<u8>, parts: &[&[u8]]| parts.iter().for_each(|p| out.extend_from_slice(p));
+    let w =
+        |out: &mut Vec<u8>, parts: &[&[u8]]| parts.iter().for_each(|p| out.extend_from_slice(p));
     let tf = |v: &V, yes: &str, no: &str| match v {
         V::Bool(b) => (if *b { yes } else { no }).as_bytes().to_vec(),
         v => v.interp(),
     };
-    w(&mut out, &[b"Log created by: ", &y.get("Log created by").interp(), b"\nLog creation date: ", gmdate(created).as_bytes(), b"\n\n"]);
+    w(
+        &mut out,
+        &[
+            b"Log created by: ",
+            &y.get("Log created by").interp(),
+            b"\nLog creation date: ",
+            gmdate(created).as_bytes(),
+            b"\n\n",
+        ],
+    );
     out.extend_from_slice(b"Ripping phase information:\n");
     for (k, v) in y.get("Ripping phase information").entries() {
         w(&mut out, &[b"  ", k, b": ", &tf(v, "true", "false"), b"\n"]);
@@ -444,7 +597,10 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     }
     out.push(b'\n');
     if y.isset("SHA-256 hash") {
-        w(&mut out, &[b"SHA-256 hash: ", &y.get("SHA-256 hash").interp(), b"\n"]);
+        w(
+            &mut out,
+            &[b"SHA-256 hash: ", &y.get("SHA-256 hash").interp(), b"\n"],
+        );
     }
     lc.set_log(out);
 }
@@ -471,7 +627,10 @@ mod tests {
         let t = timestamp("2018-11-23T15:19:21Z").unwrap();
         assert_eq!(t, 1542986361);
         assert_eq!(gmdate(t), "2018-11-23T15:19:21Z");
-        assert_eq!(gmdate(timestamp("2018-11-23T17:19:21+02:00").unwrap()), "2018-11-23T15:19:21Z");
+        assert_eq!(
+            gmdate(timestamp("2018-11-23T17:19:21+02:00").unwrap()),
+            "2018-11-23T15:19:21Z"
+        );
     }
 
     #[test]

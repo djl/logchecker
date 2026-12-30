@@ -21,10 +21,12 @@ macro_rules! re {
 }
 pub(crate) use re;
 
-pub(crate) const FAKE_DRIVES: [&[u8]; 2] = [b"Generic DVD-ROM", b"Generic DVD-ROM SCSI CdRom Device"];
+pub(crate) const FAKE_DRIVES: [&[u8]; 2] =
+    [b"Generic DVD-ROM", b"Generic DVD-ROM SCSI CdRom Device"];
 
 static ALL_DRIVES: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
-    let rows: Vec<serde_json::Value> = serde_json::from_str(include_str!("../resources/drives.json")).unwrap();
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../resources/drives.json")).unwrap();
     rows.iter()
         .map(|r| {
             let offset = match &r[1] {
@@ -64,7 +66,12 @@ fn rep(re: &Regex, s: &[u8], template: &str, limit: usize) -> (Vec<u8>, usize) {
 }
 
 /// preg_replace_callback; limit 0 = unlimited.
-pub(crate) fn rep_cb(re: &Regex, s: &[u8], limit: usize, mut f: impl FnMut(&M) -> Vec<u8>) -> (Vec<u8>, usize) {
+pub(crate) fn rep_cb(
+    re: &Regex,
+    s: &[u8],
+    limit: usize,
+    mut f: impl FnMut(&M) -> Vec<u8>,
+) -> (Vec<u8>, usize) {
     let mut out = Vec::with_capacity(s.len());
     let mut last = 0;
     let mut count = 0;
@@ -293,7 +300,13 @@ impl Logchecker {
             Ok(log) => self.log = log,
             Err(()) => {
                 self.score = 0;
-                self.account(b"Could not detect log encoding, log is corrupt.", 0, None, false, false);
+                self.account(
+                    b"Could not detect log encoding, log is corrupt.",
+                    0,
+                    None,
+                    false,
+                    false,
+                );
                 return;
             }
         }
@@ -301,7 +314,13 @@ impl Logchecker {
             Some(r) => self.ripper = Some(r),
             None => {
                 self.score = 0;
-                self.account(b"Unknown log file, could not determine ripper.", 0, None, false, false);
+                self.account(
+                    b"Unknown log file, could not determine ripper.",
+                    0,
+                    None,
+                    false,
+                    false,
+                );
                 self.ripper = Some(Ripper::Unknown);
                 return;
             }
@@ -316,20 +335,33 @@ impl Logchecker {
     fn legacy_parse(&mut self) {
         if self.ripper == Some(Ripper::Eac) {
             // Translator's /u regexes fail on invalid UTF-8, which PHP reports as "unknown language".
-            let lang = std::str::from_utf8(&self.log).ok().and_then(translator::get_language);
+            let lang = std::str::from_utf8(&self.log)
+                .ok()
+                .and_then(translator::get_language);
             match lang {
                 Some(lang) => {
                     if lang.code != "en" {
                         self.language = lang.code.clone();
-                        let msg = format!("Translated log from {} ({}) to English.", lang.name, lang.name_english);
+                        let msg = format!(
+                            "Translated log from {} ({}) to English.",
+                            lang.name, lang.name_english
+                        );
                         self.account(msg.as_bytes(), 0, None, false, true);
                         let text = std::str::from_utf8(&self.log).unwrap();
-                        self.log = translator::translate(text, &lang.code).expect("translation file").into_bytes();
+                        self.log = translator::translate(text, &lang.code)
+                            .expect("translation file")
+                            .into_bytes();
                     }
                 }
                 None => {
                     self.language = "en".into();
-                    self.account(b"Could not determine language. Assuming English.", 0, None, false, true);
+                    self.account(
+                        b"Could not determine language. Assuming English.",
+                        0,
+                        None,
+                        false,
+                        true,
+                    );
                 }
             }
         }
@@ -350,12 +382,19 @@ impl Logchecker {
         let has_eac_checksum = eac_checksum.is_match(&self.log);
         let has_checksum = has_eac_checksum || xld_signature.is_match(&self.log);
         let mut slots: Vec<Option<Vec<u8>>> = if has_eac_checksum {
-            split(re!(r"(?i)(\n====[ ]+[\d\w ]+[ ]+====)"), &self.log, true).into_iter().map(Some).collect()
-        } else if has_checksum {
-            split(re!(r"(?i)(\n[\-]+BEGIN XLD SIGNATURE[\S\n\-]+END XLD SIGNATURE[\-]+)"), &self.log, true)
+            split(re!(r"(?i)(\n====[ ]+[\d\w ]+[ ]+====)"), &self.log, true)
                 .into_iter()
                 .map(Some)
                 .collect()
+        } else if has_checksum {
+            split(
+                re!(r"(?i)(\n[\-]+BEGIN XLD SIGNATURE[\S\n\-]+END XLD SIGNATURE[\-]+)"),
+                &self.log,
+                true,
+            )
+            .into_iter()
+            .map(Some)
+            .collect()
         } else {
             split(re!(r"(?i)(\nEnd of status report)"), &self.log, true)
                 .into_iter()
@@ -390,7 +429,8 @@ impl Logchecker {
         }
 
         if has_checksum {
-            self.checksum_status = checksum::validate(&self.file, self.ripper.unwrap()).unwrap_or(CHECKSUM_MISSING);
+            self.checksum_status =
+                checksum::validate(&self.file, self.ripper.unwrap()).unwrap_or(CHECKSUM_MISSING);
         }
         for idx in 0..self.logs.len() {
             self.drives.clear();
@@ -405,7 +445,9 @@ impl Logchecker {
                 if truthy(v) {
                     let start = v.iter().position(|&b| b != b'V').unwrap_or(v.len());
                     let rv = v[start..].to_vec();
-                    let version_check = String::from_utf8_lossy(rv.split(|&b| b == b' ').next().unwrap()).into_owned();
+                    let version_check =
+                        String::from_utf8_lossy(rv.split(|&b| b == b' ').next().unwrap())
+                            .into_owned();
                     if version_compare(&version_check, "1.0") < 0 {
                         self.checksum_status = CHECKSUM_MISSING;
                         if cmp_str_num(&rv, Num::Float(0.95)).is_le() {
@@ -428,7 +470,9 @@ impl Logchecker {
 
             if let Some(c) = re!(r"(?i)X Lossless Decoder version (\d+) \((.+)\)").captures(&log) {
                 let rv = c[1].to_vec();
-                if version_compare(&String::from_utf8_lossy(&rv), "20121222") >= 0 && !xld_signature.is_match(&log) {
+                if version_compare(&String::from_utf8_lossy(&rv), "20121222") >= 0
+                    && !xld_signature.is_match(&log)
+                {
                     self.checksum_status = CHECKSUM_MISSING;
                 }
                 self.ripper_version = Some(rv);
@@ -463,17 +507,26 @@ impl Logchecker {
                     self.clear_details();
                     self.push_detail(format!("Combined Log ({n})").into_bytes());
                     self.push_detail(
-                        format!("Unrecognized log file ({})! Feel free to report for manual review.", self.curr_log)
-                            .into_bytes(),
+                        format!(
+                            "Unrecognized log file ({})! Feel free to report for manual review.",
+                            self.curr_log
+                        )
+                        .into_bytes(),
                     );
                 } else {
-                    self.push_detail(b"Unrecognized log file! Feel free to report for manual review.".to_vec());
+                    self.push_detail(
+                        b"Unrecognized log file! Feel free to report for manual review.".to_vec(),
+                    );
                 }
                 self.score = 0;
                 return;
             }
 
-            let class = if self.checksum_status == CHECKSUM_OK { "good" } else { "bad" };
+            let class = if self.checksum_status == CHECKSUM_OK {
+                "good"
+            } else {
+                "bad"
+            };
             let template = format!("<span class='{class}'>${{1}}</span>");
             let (l, eac_count) = rep(eac_checksum, &log, &template, 1);
             let (l, xld_count) = rep(xld_signature, &l, &template, 1);
@@ -488,7 +541,9 @@ impl Logchecker {
                     || re!(r"(?i)Command line compressor[ ]+:.+(MP3|lame)\.exe").is_match(&log))
             {
                 if self.combined.is_some() {
-                    self.push_detail(format!("Skipping Log ({}), MP3 Rip", self.curr_log).into_bytes());
+                    self.push_detail(
+                        format!("Skipping Log ({}), MP3 Rip", self.curr_log).into_bytes(),
+                    );
                 } else {
                     self.account(b"Invalid Log (MP3)", 100, None, false, false);
                 }
@@ -501,7 +556,9 @@ impl Logchecker {
             if n == 0 {
                 self.account(b"Could not verify used drive", 1, None, false, false);
             }
-            let (l, n) = rep_cb(re!(r"(?i)Media type( *): (.+)"), &log, 1, |m| self.media_type_xld(m));
+            let (l, n) = rep_cb(re!(r"(?i)Media type( *): (.+)"), &log, 1, |m| {
+                self.media_type_xld(m)
+            });
             log = l;
             let new_xld = self
                 .ripper_version
@@ -510,52 +567,91 @@ impl Logchecker {
             if xld && new_xld && n == 0 {
                 self.account(b"Could not verify media type", 1, None, false, false);
             }
-            let (l, n) = rep_cb(re!(r"(?i)Read mode( *): ([a-z]+)(.*)?"), &log, 1, |m| self.read_mode(m));
+            let (l, n) = rep_cb(re!(r"(?i)Read mode( *): ([a-z]+)(.*)?"), &log, 1, |m| {
+                self.read_mode(m)
+            });
             log = l;
             if n == 0 && eac {
                 self.account(b"Could not verify read mode", 1, None, false, false);
             }
-            let (l, ripper_mode) = rep_cb(re!(r"(?i)Ripper mode( *): (.*)"), &log, 1, |m| self.ripper_mode_xld(m));
-            let (l, paranoia) =
-                rep_cb(re!(r"(?i)Use cdparanoia mode( *): (.*)"), &l, 1, |m| self.cdparanoia_mode_xld(m));
+            let (l, ripper_mode) = rep_cb(re!(r"(?i)Ripper mode( *): (.*)"), &log, 1, |m| {
+                self.ripper_mode_xld(m)
+            });
+            let (l, paranoia) = rep_cb(re!(r"(?i)Use cdparanoia mode( *): (.*)"), &l, 1, |m| {
+                self.cdparanoia_mode_xld(m)
+            });
             log = l;
             if ripper_mode == 0 && paranoia == 0 && xld {
                 self.account(b"Could not verify read mode", 1, None, false, false);
             }
-            let (l, n) = rep_cb(re!(r"(?i)Max retry count( *): (\d+)"), &log, 1, |m| self.max_retry_count(m));
+            let (l, n) = rep_cb(re!(r"(?i)Max retry count( *): (\d+)"), &log, 1, |m| {
+                self.max_retry_count(m)
+            });
             log = l;
             if n == 0 && xld {
                 self.account(b"Could not verify max retry count", 0, None, false, false);
             }
-            let (l, a) =
-                rep_cb(re!(r"(?i)Utilize accurate stream( *): (Yes|No)"), &log, 1, |m| self.accurate_stream(m));
-            let (l, b) = rep_cb(re!(r"(?i), (|NO )accurate stream"), &l, 1, |m| self.accurate_stream_eac_pre9(m));
+            let (l, a) = rep_cb(
+                re!(r"(?i)Utilize accurate stream( *): (Yes|No)"),
+                &log,
+                1,
+                |m| self.accurate_stream(m),
+            );
+            let (l, b) = rep_cb(re!(r"(?i), (|NO )accurate stream"), &l, 1, |m| {
+                self.accurate_stream_eac_pre9(m)
+            });
             log = l;
             if a == 0 && b == 0 && !self.non_secure() && eac {
                 self.account(b"Could not verify accurate stream", 20, None, false, false);
             }
-            let (l, a) =
-                rep_cb(re!(r"(?i)Defeat audio cache( *): (Yes|No)"), &log, 1, |m| self.defeat_audio_cache(m));
-            let (l, b) =
-                rep_cb(re!(r"(?i) (|NO )disable cache"), &l, 1, |m| self.defeat_audio_cache_eac_pre99(m));
+            let (l, a) = rep_cb(re!(r"(?i)Defeat audio cache( *): (Yes|No)"), &log, 1, |m| {
+                self.defeat_audio_cache(m)
+            });
+            let (l, b) = rep_cb(re!(r"(?i) (|NO )disable cache"), &l, 1, |m| {
+                self.defeat_audio_cache_eac_pre99(m)
+            });
             log = l;
             if a == 0 && b == 0 && !self.non_secure() && eac {
-                self.account(b"Could not verify defeat audio cache", 1, None, false, false);
+                self.account(
+                    b"Could not verify defeat audio cache",
+                    1,
+                    None,
+                    false,
+                    false,
+                );
             }
-            let (l, n) =
-                rep_cb(re!(r"(?i)Disable audio cache( *): (.*)"), &log, 1, |m| self.defeat_audio_cache_xld(m));
+            let (l, n) = rep_cb(re!(r"(?i)Disable audio cache( *): (.*)"), &log, 1, |m| {
+                self.defeat_audio_cache_xld(m)
+            });
             log = l;
             if n == 0 && xld {
-                self.account(b"Could not verify defeat audio cache", 1, None, false, false);
+                self.account(
+                    b"Could not verify defeat audio cache",
+                    1,
+                    None,
+                    false,
+                    false,
+                );
             }
-            let (l, a) = rep_cb(re!(r"(?i)Make use of C2 pointers( *): (Yes|No)"), &log, 1, |m| self.c2_pointers(m));
-            let (l, b) = rep_cb(re!(r"(?i)with (|NO )C2"), &l, 1, |m| self.c2_pointers_eac_pre99(m));
+            let (l, a) = rep_cb(
+                re!(r"(?i)Make use of C2 pointers( *): (Yes|No)"),
+                &log,
+                1,
+                |m| self.c2_pointers(m),
+            );
+            let (l, b) = rep_cb(re!(r"(?i)with (|NO )C2"), &l, 1, |m| {
+                self.c2_pointers_eac_pre99(m)
+            });
             log = l;
             if a == 0 && b == 0 && !self.non_secure() {
                 self.account(b"Could not verify C2 pointers", 1, None, false, false);
             }
-            let (l, n) =
-                rep_cb(re!(r"(?i)Read offset correction( *): ([+-]?[0-9]+)"), &log, 1, |m| self.read_offset(m));
+            let (l, n) = rep_cb(
+                re!(r"(?i)Read offset correction( *): ([+-]?[0-9]+)"),
+                &log,
+                1,
+                |m| self.read_offset(m),
+            );
             log = l;
             if n == 0 {
                 self.account(b"Could not verify read offset", 1, None, false, false);
@@ -568,16 +664,26 @@ impl Logchecker {
             );
             log = l;
             if n > 0 {
-                self.account(b"Combined read/write offset cannot be verified", 4, None, false, false);
+                self.account(
+                    b"Combined read/write offset cannot be verified",
+                    4,
+                    None,
+                    false,
+                    false,
+                );
             }
             // xld alternate offset table
             log = r1(
-                re!(r"(?i)(List of \w+ offset correction values) *(\n+)(( *.*confidence .*\) ?\n)+)"),
+                re!(
+                    r"(?i)(List of \w+ offset correction values) *(\n+)(( *.*confidence .*\) ?\n)+)"
+                ),
                 &log,
                 "<span class=\"log5\">${1}</span>${2}<span class=\"log4\">${3}</span>\n",
             );
             log = r1(
-                re!(r"(?i)(List of \w+ offset correction values) *\n( *\# +\| +Absolute +\| +Relative +\| +Confidence) *\n( *\-+) *\n(( *\d+ +\| +\-?\+?\d+ +\| +\-?\+?\d+ +\| +\d+ *\n)+)"),
+                re!(
+                    r"(?i)(List of \w+ offset correction values) *\n( *\# +\| +Absolute +\| +Relative +\| +Confidence) *\n( *\-+) *\n(( *\d+ +\| +\-?\+?\d+ +\| +\-?\+?\d+ +\| +\d+ *\n)+)"
+                ),
                 &log,
                 "<span class=\"log5\">${1}</span>\n<span class=\"log4\">${2}\n${3}\n${4}\n</span>",
             );
@@ -586,40 +692,61 @@ impl Logchecker {
                 &log,
                 r#"<span class="log5">Overread into Lead-In and Lead-Out${1}</span>: <span class="log4">${2}</span>"#,
             );
-            let (l, n) = rep_cb(re!(r"(?i)Fill up missing offset samples with silence( +): (Yes|No)"), &log, 1, |m| {
-                self.fill_offset_samples(m)
-            });
+            let (l, n) = rep_cb(
+                re!(r"(?i)Fill up missing offset samples with silence( +): (Yes|No)"),
+                &log,
+                1,
+                |m| self.fill_offset_samples(m),
+            );
             log = l;
             if n == 0 && eac {
-                self.account(b"Could not verify missing offset samples", 1, None, false, false);
+                self.account(
+                    b"Could not verify missing offset samples",
+                    1,
+                    None,
+                    false,
+                    false,
+                );
             }
-            let (l, n) =
-                rep_cb(re!(r"(?i)Delete leading and trailing silent blocks([ \w]*)( +): (Yes|No)"), &log, 1, |m| {
-                    self.delete_silent_blocks(m)
-                });
+            let (l, n) = rep_cb(
+                re!(r"(?i)Delete leading and trailing silent blocks([ \w]*)( +): (Yes|No)"),
+                &log,
+                1,
+                |m| self.delete_silent_blocks(m),
+            );
             log = l;
             if n == 0 && eac {
                 self.account(b"Could not verify silent blocks", 1, None, false, false);
             }
-            let (l, n) = rep_cb(re!(r"(?i)Null samples used in CRC calculations( +): (Yes|No)"), &log, 1, |m| {
-                self.null_samples(m)
-            });
+            let (l, n) = rep_cb(
+                re!(r"(?i)Null samples used in CRC calculations( +): (Yes|No)"),
+                &log,
+                1,
+                |m| self.null_samples(m),
+            );
             log = l;
             if n == 0 && eac {
                 self.account(b"Could not verify null samples", 0, None, false, false);
             }
-            log = rep_cb(re!(r"(?i)Normalize to( +): ([0-9% ]+)"), &log, 1, |m| self.normalize_eac(m)).0;
+            log = rep_cb(re!(r"(?i)Normalize to( +): ([0-9% ]+)"), &log, 1, |m| {
+                self.normalize_eac(m)
+            })
+            .0;
             log = r1(
                 re!(r"(?i)Used interface( +): ([^\n]+)"),
                 &log,
                 r#"<span class="log5">Used interface${1}</span>: <span class="log4">${2}</span>"#,
             );
-            let (l, n) = rep_cb(re!(r"(?i)Gap handling( +): ([^\n]+)"), &log, 1, |m| self.gap_handling(m));
+            let (l, n) = rep_cb(re!(r"(?i)Gap handling( +): ([^\n]+)"), &log, 1, |m| {
+                self.gap_handling(m)
+            });
             log = l;
             if n == 0 && eac {
                 self.account(b"Could not verify gap handling", 10, None, false, false);
             }
-            let (l, n) = rep_cb(re!(r"(?i)Gap status( +): (.*)"), &log, 1, |m| self.gap_handling_xld(m));
+            let (l, n) = rep_cb(re!(r"(?i)Gap status( +): (.*)"), &log, 1, |m| {
+                self.gap_handling_xld(m)
+            });
             log = l;
             if n == 0 && xld {
                 self.account(b"Could not verify gap status", 10, None, false, false);
@@ -639,19 +766,29 @@ impl Logchecker {
                 &log,
                 r#"<span class="log5">Selected bitrate${1}</span>: <span class="log4">${2}</span>"#,
             );
-            log = r1(re!(r"(?i)( +)(\d+ kBit/s)"), &log, r#"${1}<span class="log4">${2}</span>"#);
+            log = r1(
+                re!(r"(?i)( +)(\d+ kBit/s)"),
+                &log,
+                r#"${1}<span class="log4">${2}</span>"#,
+            );
             log = r1(
                 re!(r"(?i)Quality( +): ([^\n]+)"),
                 &log,
                 r#"<span class="log5">Quality${1}</span>: <span class="log4">${2}</span>"#,
             );
-            let (l, n) = rep_cb(re!(r"(?i)Add ID3 tag( +): (Yes|No)"), &log, 1, |m| self.add_id3_tag(m));
+            let (l, n) = rep_cb(re!(r"(?i)Add ID3 tag( +): (Yes|No)"), &log, 1, |m| {
+                self.add_id3_tag(m)
+            });
             log = l;
             if n == 0 && eac {
                 self.account(b"Could not verify id3 tag setting", 0, None, false, false);
             }
-            let (l, n) =
-                rep(re!(r"(?i)(Use compression offset\s+:\s+\d+)"), &log, r#"<span class="bad">${1}</span>"#, 1);
+            let (l, n) = rep(
+                re!(r"(?i)(Use compression offset\s+:\s+\d+)"),
+                &log,
+                r#"<span class="bad">${1}</span>"#,
+                1,
+            );
             log = l;
             if n > 0 {
                 self.account(b"Ripped with compression offset", 0, Some(0), false, false);
@@ -672,12 +809,18 @@ impl Logchecker {
                 "<span class=\"log5\">Additional command line options${2}</span>: <span class=\"log4\">${3}</span>\n",
             );
             // XLD Range
-            let (l, xld_range) =
-                rep(re!(r"(?i)\n(All Tracks\n(?: *))(Filename)"), &log, "\n${1}<span class=\"bad\">${2}</span>", 1);
+            let (l, xld_range) = rep(
+                re!(r"(?i)\n(All Tracks\n(?: *))(Filename)"),
+                &log,
+                "\n${1}<span class=\"bad\">${2}</span>",
+                1,
+            );
             log = l;
             // xld album gain
             let (l, n) = rep(
-                re!(r"(?i)All Tracks(\s*\n)((?:.*)\n)?(\s*Album gain\s+:) (.*)?\n(\s*Peak\s+:) (.*)?"),
+                re!(
+                    r"(?i)All Tracks(\s*\n)((?:.*)\n)?(\s*Album gain\s+:) (.*)?\n(\s*Peak\s+:) (.*)?"
+                ),
                 &log,
                 "<span class=\"log5\">All Tracks</span>${1}${2}<strong>${3} <span class=\"log3\">${4}</span>\n${5} <span class=\"log3\">${6}</span></strong>",
                 1,
@@ -687,7 +830,11 @@ impl Logchecker {
                 self.account(b"Could not verify album gain", 0, None, false, false);
             }
             // pre-0.99
-            log = r1(re!(r"(?i)Other options( +):"), &log, r#"<span class="log5">Other options${1}</span>:"#);
+            log = r1(
+                re!(r"(?i)Other options( +):"),
+                &log,
+                r#"<span class="log5">Other options${1}</span>:"#,
+            );
             log = r1(
                 re!(r"(?i)\n( *)Native Win32 interface(.+)"),
                 &log,
@@ -700,7 +847,9 @@ impl Logchecker {
                 b"<span class=\"log4 log5\">TOC of the extracted CD</span>",
             );
             log = r(
-                re!(r"(?i)( +)Track( +)\|( +)Start( +)\|( +)Length( +)\|( +)Start sector( +)\|( +)End sector( ?)"),
+                re!(
+                    r"(?i)( +)Track( +)\|( +)Start( +)\|( +)Length( +)\|( +)Start sector( +)\|( +)End sector( ?)"
+                ),
                 &log,
                 "<strong>${0}</strong>",
             );
@@ -722,23 +871,51 @@ impl Logchecker {
                 b"Disc not found in AccurateRip DB.",
                 b"<span class=\"badish\">Disc not found in AccurateRip DB.</span>",
             );
-            log = r(re!(r"(?i)No errors occurr?ed"), &log, r#"<span class="good">No errors occurred</span>"#);
-            log = r(re!(r"(?i)(There were errors) ?\n"), &log, "<span class=\"bad\">${1}</span>\n");
-            log = r(re!(r"(?i)(Some inconsistencies found) ?\n"), &log, "<span class=\"badish\">${1}</span>\n");
-            log = r(re!(r"(?i)End of status report"), &log, r#"<span class="good">End of status report</span>"#);
+            log = r(
+                re!(r"(?i)No errors occurr?ed"),
+                &log,
+                r#"<span class="good">No errors occurred</span>"#,
+            );
+            log = r(
+                re!(r"(?i)(There were errors) ?\n"),
+                &log,
+                "<span class=\"bad\">${1}</span>\n",
+            );
+            log = r(
+                re!(r"(?i)(Some inconsistencies found) ?\n"),
+                &log,
+                "<span class=\"badish\">${1}</span>\n",
+            );
+            log = r(
+                re!(r"(?i)End of status report"),
+                &log,
+                r#"<span class="good">End of status report</span>"#,
+            );
             log = r(
                 re!(r"(?i)Track(\s*)Ripping Status(\s*)\[Disc ID: ([0-9a-f]{8}-[0-9a-f]{8})\]"),
                 &log,
                 r#"<strong>Track</strong>${1}<strong>Ripping Status</strong>${2}<strong>Disc ID: </strong><span class="log1">${3}</span>"#,
             );
-            log = r(re!(r"(?i)(All Tracks Accurately Ripped\.?)"), &log, r#"<span class="good">${1}</span>"#);
-            log = r(re!(r"(?i)\d+ track.* +accurately ripped\.? *\n"), &log, r#"<span class="good">${0}</span>"#);
+            log = r(
+                re!(r"(?i)(All Tracks Accurately Ripped\.?)"),
+                &log,
+                r#"<span class="good">${1}</span>"#,
+            );
+            log = r(
+                re!(r"(?i)\d+ track.* +accurately ripped\.? *\n"),
+                &log,
+                r#"<span class="good">${0}</span>"#,
+            );
             log = r(
                 re!(r"(?i)\d+ track.* +not present in the AccurateRip database\.? *\n"),
                 &log,
                 r#"<span class="badish">${0}</span>"#,
             );
-            log = r(re!(r"(?i)\d+ track.* +canceled\.? *\n"), &log, r#"<span class="bad">${0}</span>"#);
+            log = r(
+                re!(r"(?i)\d+ track.* +canceled\.? *\n"),
+                &log,
+                r#"<span class="bad">${0}</span>"#,
+            );
             log = r(
                 re!(r"(?i)\d+ track.* +could not be verified as accurate\.? *\n"),
                 &log,
@@ -754,7 +931,11 @@ impl Logchecker {
                 &log,
                 r#"<span class="badish">${0}</span>"#,
             );
-            log = r(re!(r"(?i)You may have a different pressing.*\n"), &log, r#"<span class="goodish">${0}</span>"#);
+            log = r(
+                re!(r"(?i)You may have a different pressing.*\n"),
+                &log,
+                r#"<span class="goodish">${0}</span>"#,
+            );
             // xld accurip summary
             log = rep_cb(
                 re!(r"(?i)(Track +\d+ +: +)(OK +)\(A?R?\d?,? ?confidence +(\d+).*?\)(.*)\n"),
@@ -763,11 +944,25 @@ impl Logchecker {
                 ar_summary_conf_xld,
             )
             .0;
-            log = rep_cb(re!(r"(?i)(Track +\d+ +: +)(NG|Not Found).*?\n"), &log, 0, ar_summary_conf_xld).0;
+            log = rep_cb(
+                re!(r"(?i)(Track +\d+ +: +)(NG|Not Found).*?\n"),
+                &log,
+                0,
+                ar_summary_conf_xld,
+            )
+            .0;
             // Status line
-            log = r1(re!(r"(?i)( *.{2} ?)(\d+ track\(s\).*)\n"), &log, "${1}<span class=\"log4\">${2}</span>\n");
+            log = r1(
+                re!(r"(?i)( *.{2} ?)(\d+ track\(s\).*)\n"),
+                &log,
+                "${1}<span class=\"log4\">${2}</span>\n",
+            );
             // accurip summary (range)
-            log = r(re!(r"(?i)\n( *AccurateRip summary\.?)"), &log, "\n<span class=\"log4 log5\">${1}</span>");
+            log = r(
+                re!(r"(?i)\n( *AccurateRip summary\.?)"),
+                &log,
+                "\n<span class=\"log4 log5\">${1}</span>",
+            );
             log = rep_cb(
                 re!(r"(?i)(Track +\d+ +.*?accurately ripped\.? *)(\(confidence +)(\d+)\)(.*)\n"),
                 &log,
@@ -775,16 +970,29 @@ impl Logchecker {
                 ar_summary_conf,
             )
             .0;
-            log = r(re!(r"(?i)(Track +\d+ +.*?in database *)\n"), &log, "<span class=\"badish\">${1}</span>\n");
+            log = r(
+                re!(r"(?i)(Track +\d+ +.*?in database *)\n"),
+                &log,
+                "<span class=\"badish\">${1}</span>\n",
+            );
             log = r(
                 re!(r"(?i)(Track +\d+ +.*?(could not|cannot) be verified as accurate.*)\n"),
                 &log,
                 "<span class=\"badish\">${1}</span>\n",
             );
             // range rip
-            let (l, range1) = rep(re!(r"(?i)\n( *Selected range)"), &log, "\n<span class=\"bad\">${1}</span>", 1);
-            let (l, range2) =
-                rep(re!(r"(?i)\n( *Range status and errors)"), &l, "\n<span class=\"bad\">${1}</span>", 1);
+            let (l, range1) = rep(
+                re!(r"(?i)\n( *Selected range)"),
+                &log,
+                "\n<span class=\"bad\">${1}</span>",
+                1,
+            );
+            let (l, range2) = rep(
+                re!(r"(?i)\n( *Range status and errors)"),
+                &l,
+                "\n<span class=\"bad\">${1}</span>",
+                1,
+            );
             log = l;
             let range = range1 > 0 || range2 > 0 || xld_range > 0;
             if range {
@@ -852,9 +1060,22 @@ impl Logchecker {
                 self.decrease_score_track = 0;
                 self.bad_track = vec![];
                 let mut body = if !range {
-                    cat(&[b"<span class=\"log5\">Track</span>", &spaces, b"<span class=\"log4 log1\">", &track_number, b"</span>", &body])
+                    cat(&[
+                        b"<span class=\"log5\">Track</span>",
+                        &spaces,
+                        b"<span class=\"log4 log1\">",
+                        &track_number,
+                        b"</span>",
+                        &body,
+                    ])
                 } else {
-                    cat(&[&spaces, b"<span class=\"log5\">Filename</span> <span class=\"log4 log3\">", &track_number, b"</span>", &body])
+                    cat(&[
+                        &spaces,
+                        b"<span class=\"log5\">Filename</span> <span class=\"log4 log3\">",
+                        &track_number,
+                        b"</span>",
+                        &body,
+                    ])
                 };
                 // match newline for xld multifile encodes
                 let (b, n) = rep(
@@ -868,7 +1089,9 @@ impl Logchecker {
                     // EAC truncates file names that would exceed 243 characters, so we'll just mark
                     // it as fine, as it almost always is.
                     let long = eac
-                        && re!(r"(?i)Filename (.+)\n").captures(&body).is_some_and(|c| c[1].len() >= 243);
+                        && re!(r"(?i)Filename (.+)\n")
+                            .captures(&body)
+                            .is_some_and(|c| c[1].len() >= 243);
                     if long {
                         body = r(
                             re!(r"(?i)Filename ((.+)?)\n"),
@@ -880,7 +1103,12 @@ impl Logchecker {
                         self.account_track(b"Could not verify filename or file extension", dec(1));
                     }
                 }
-                let (b, n) = rep(re!(r"(?i)( *)(File write error)\n"), &body, "${1}<span class=\"bad\">${2}</span>\n", 0);
+                let (b, n) = rep(
+                    re!(r"(?i)( *)(File write error)\n"),
+                    &body,
+                    "${1}<span class=\"bad\">${2}</span>\n",
+                    0,
+                );
                 body = b;
                 if n > 0 {
                     self.account_track(b"File write error", dec(20));
@@ -891,19 +1119,67 @@ impl Logchecker {
                     &body,
                     "<strong>${1} <span class=\"log3\">${2}</span>\n${3} <span class=\"log3\">${4}</span></strong>",
                 );
-                body = r(re!(r"(?i)( +)(Statistics *)\n"), &body, "${1}<span class=\"log5\">${2}</span>\n");
+                body = r(
+                    re!(r"(?i)( +)(Statistics *)\n"),
+                    &body,
+                    "${1}<span class=\"log5\">${2}</span>\n",
+                );
                 let stats: [(&Regex, &[u8], u8); 11] = [
-                    (re!(r"(?i)(Read error)( +:) (\d+)"), b"Could not verify read errors", 0),
-                    (re!(r"(?i)(Skipped \(treated as error\))( +:) (\d+)"), b"Could not verify skipped errors", 1),
-                    (re!(r"(?i)(Edge jitter error \(maybe fixed\))( +:) (\d+)"), b"Could not verify edge jitter errors", 1),
-                    (re!(r"(?i)(Atom jitter error \(maybe fixed\))( +:) (\d+)"), b"Could not verify atom jitter errors", 1),
-                    (re!(r"(?i)(Jitter error \(maybe fixed\))( +:) (\d+)"), b"Could not verify jitter errors", 2),
-                    (re!(r"(?i)(Retry sector count)( +:) (\d+)"), b"Could not verify retry sector count", 2),
-                    (re!(r"(?i)(Damaged sector count)( +:) (\d+)"), b"Could not verify damaged sector count", 2),
-                    (re!(r"(?i)(Drift error \(maybe fixed\))( +:) (\d+)"), b"Could not verify drift errors", 1),
-                    (re!(r"(?i)(Dropped bytes error \(maybe fixed\))( +:) (\d+)"), b"Could not verify dropped bytes errors", 1),
-                    (re!(r"(?i)(Duplicated bytes error \(maybe fixed\))( +:) (\d+)"), b"Could not verify duplicated bytes errors", 1),
-                    (re!(r"(?i)(Inconsistency in error sectors)( +:) (\d+)"), b"Could not verify inconsistent error sectors", 1),
+                    (
+                        re!(r"(?i)(Read error)( +:) (\d+)"),
+                        b"Could not verify read errors",
+                        0,
+                    ),
+                    (
+                        re!(r"(?i)(Skipped \(treated as error\))( +:) (\d+)"),
+                        b"Could not verify skipped errors",
+                        1,
+                    ),
+                    (
+                        re!(r"(?i)(Edge jitter error \(maybe fixed\))( +:) (\d+)"),
+                        b"Could not verify edge jitter errors",
+                        1,
+                    ),
+                    (
+                        re!(r"(?i)(Atom jitter error \(maybe fixed\))( +:) (\d+)"),
+                        b"Could not verify atom jitter errors",
+                        1,
+                    ),
+                    (
+                        re!(r"(?i)(Jitter error \(maybe fixed\))( +:) (\d+)"),
+                        b"Could not verify jitter errors",
+                        2,
+                    ),
+                    (
+                        re!(r"(?i)(Retry sector count)( +:) (\d+)"),
+                        b"Could not verify retry sector count",
+                        2,
+                    ),
+                    (
+                        re!(r"(?i)(Damaged sector count)( +:) (\d+)"),
+                        b"Could not verify damaged sector count",
+                        2,
+                    ),
+                    (
+                        re!(r"(?i)(Drift error \(maybe fixed\))( +:) (\d+)"),
+                        b"Could not verify drift errors",
+                        1,
+                    ),
+                    (
+                        re!(r"(?i)(Dropped bytes error \(maybe fixed\))( +:) (\d+)"),
+                        b"Could not verify dropped bytes errors",
+                        1,
+                    ),
+                    (
+                        re!(r"(?i)(Duplicated bytes error \(maybe fixed\))( +:) (\d+)"),
+                        b"Could not verify duplicated bytes errors",
+                        1,
+                    ),
+                    (
+                        re!(r"(?i)(Inconsistency in error sectors)( +:) (\d+)"),
+                        b"Could not verify inconsistent error sectors",
+                        1,
+                    ),
                 ];
                 // 0: any XLD, 1: XLD without Secure Ripper, 2: XLD Secure Ripper only.
                 for (re, msg, when) in stats {
@@ -919,7 +1195,9 @@ impl Logchecker {
                     }
                 }
                 let (b, n) = rep(
-                    re!(r"(?i)(List of suspicious positions +)(: *\n?)(( *.* +\d{2}:\d{2}:\d{2} *\n)+)"),
+                    re!(
+                        r"(?i)(List of suspicious positions +)(: *\n?)(( *.* +\d{2}:\d{2}:\d{2} *\n)+)"
+                    ),
                     &body,
                     r#"<span class="bad">${1}</span><strong>${2}</strong><span class="bad">${3}</span></span>"#,
                     0,
@@ -948,19 +1226,31 @@ impl Logchecker {
                 if n > 0 {
                     self.account_track(b"Timing problem(s) found", dec(20));
                 }
-                let (b, n) = rep(re!(r"(?i)Missing samples"), &body, r#"<span class="bad">Missing samples</span>"#, 0);
+                let (b, n) = rep(
+                    re!(r"(?i)Missing samples"),
+                    &body,
+                    r#"<span class="bad">Missing samples</span>"#,
+                    0,
+                );
                 body = b;
                 if n > 0 {
                     self.account_track(b"Missing sample(s) found", dec(20));
                 }
-                let (b, n) = rep(re!(r"(?i)Copy aborted"), &body, r#"<span class="bad">Copy aborted</span>"#, 0);
+                let (b, n) = rep(
+                    re!(r"(?i)Copy aborted"),
+                    &body,
+                    r#"<span class="bad">Copy aborted</span>"#,
+                    0,
+                );
                 body = b;
                 let aborted = n > 0;
                 if aborted {
                     self.account_track(b"Copy aborted", dec(100));
                 }
                 body = r(
-                    re!(r"(?i)Pre-gap length( +|\s+:\s+)([0-9]{1,2}:[0-9]{2}:[0-9]{2}.?[0-9]{0,2})"),
+                    re!(
+                        r"(?i)Pre-gap length( +|\s+:\s+)([0-9]{1,2}:[0-9]{2}:[0-9]{2}.?[0-9]{0,2})"
+                    ),
                     &body,
                     r#"<span class="log4">Pre-gap length${1}<span class="log3">${2}</span></span>"#,
                 );
@@ -996,7 +1286,9 @@ impl Logchecker {
                     |m| self.test_copy(m),
                 );
                 let (b, xld_tc) = rep_cb(
-                    re!(r"(?i)CRC32 hash \(test run\)(\s*:) ([0-9A-F]{8})\n(\s*)CRC32 hash(\s+:) ([0-9A-F]{8})"),
+                    re!(
+                        r"(?i)CRC32 hash \(test run\)(\s*:) ([0-9A-F]{8})\n(\s*)CRC32 hash(\s+:) ([0-9A-F]{8})"
+                    ),
                     &b,
                     0,
                     |m| self.test_copy(m),
@@ -1036,7 +1328,11 @@ impl Logchecker {
                     &body,
                     r#"<span class="good">Accurately ripped${1}(confidence ${2})${3}${4}</span>"#,
                 );
-                body = r(re!(r"(?i)Cannot be verified as accurate +\(.*"), &body, r#"<span class="badish">${0}</span>"#);
+                body = r(
+                    re!(r"(?i)Cannot be verified as accurate +\(.*"),
+                    &body,
+                    r#"<span class="badish">${0}</span>"#,
+                );
                 // xld ar
                 body = rep_cb(
                     re!(r"(?i)AccurateRip signature( +): ([0-9A-F]{8})\n(.*?)(Accurately ripped!?)( +\(A?R?\d?,? ?confidence )([0-9]+\))"),
@@ -1046,13 +1342,21 @@ impl Logchecker {
                 )
                 .0;
                 body = r(
-                    re!(r"(?i)AccurateRip signature( +): ([0-9A-F]{8})\n(.*?)(Rip may not be accurate\.?)(.*?)"),
+                    re!(
+                        r"(?i)AccurateRip signature( +): ([0-9A-F]{8})\n(.*?)(Rip may not be accurate\.?)(.*?)"
+                    ),
                     &body,
                     "<span class=\"log4\">AccurateRip signature${1}: <span class=\"badish\">${2}</span></span>\n${3}<span class=\"badish\">${4}${5}</span>",
                 );
-                body = r(re!(r"(?i)(Rip may not be accurate\.?)(.*?)"), &body, "<span class=\"badish\">${1}${2}</span>");
                 body = r(
-                    re!(r"(?i)AccurateRip signature( +): ([0-9A-F]{8})\n(.*?)(Track not present in AccurateRip database\.?)(.*?)"),
+                    re!(r"(?i)(Rip may not be accurate\.?)(.*?)"),
+                    &body,
+                    "<span class=\"badish\">${1}${2}</span>",
+                );
+                body = r(
+                    re!(
+                        r"(?i)AccurateRip signature( +): ([0-9A-F]{8})\n(.*?)(Track not present in AccurateRip database\.?)(.*?)"
+                    ),
                     &body,
                     "<span class=\"log4\">AccurateRip signature${1}: <span class=\"badish\">${2}</span></span>\n${3}<span class=\"badish\">${4}${5}</span>",
                 );
@@ -1061,9 +1365,20 @@ impl Logchecker {
                     &body,
                     "<span class=\"goodish\">${0}</span>",
                 );
-                body = str_replace(&body, b"Copy finished", b"<span class=\"log3\">Copy finished</span>");
-                body = r(re!(r"(?i)Copy OK"), &body, r#"<span class="good">Copy OK</span>"#);
-                let track = Track { decrease: self.decrease_score_track, bad: std::mem::take(&mut self.bad_track) };
+                body = str_replace(
+                    &body,
+                    b"Copy finished",
+                    b"<span class=\"log3\">Copy finished</span>",
+                );
+                body = r(
+                    re!(r"(?i)Copy OK"),
+                    &body,
+                    r#"<span class="good">Copy OK</span>"#,
+                );
+                let track = Track {
+                    decrease: self.decrease_score_track,
+                    bad: std::mem::take(&mut self.bad_track),
+                };
                 formatted_track_listing.push(b'\n');
                 formatted_track_listing.extend_from_slice(&body);
                 upsert(&mut self.tracks[idx], track_number, track);
@@ -1071,8 +1386,16 @@ impl Logchecker {
             log = str_replace(&log, &track_listing, &formatted_track_listing);
             log = str_replace(&log, b"<br>", b"\n");
             // xld all tracks statistics
-            log = r1(re!(r"(?i)( +)?(All tracks *)\n"), &log, "${1}<span class=\"log5\">${2}</span>\n");
-            log = r1(re!(r"(?i)( +)(Statistics *)\n"), &log, "${1}<span class=\"log5\">${2}</span>\n");
+            log = r1(
+                re!(r"(?i)( +)?(All tracks *)\n"),
+                &log,
+                "${1}<span class=\"log5\">${2}</span>\n",
+            );
+            log = r1(
+                re!(r"(?i)( +)(Statistics *)\n"),
+                &log,
+                "${1}<span class=\"log5\">${2}</span>\n",
+            );
             for re in [
                 re!(r"(?i)(Read error)( +:) (\d+)"),
                 re!(r"(?i)(Skipped \(treated as error\))( +:) (\d+)"),
@@ -1113,10 +1436,17 @@ impl Logchecker {
         self.log = self.logs.concat();
         if self.log.is_empty() {
             self.score = 0;
-            self.account(b"Unrecognized log file! Feel free to report for manual review.", 0, None, false, false);
+            self.account(
+                b"Unrecognized log file! Feel free to report for manual review.",
+                0,
+                None,
+                false,
+                false,
+            );
         }
         if let Some(n) = self.combined {
-            self.details.insert(0, format!("Combined Log ({n})").into_bytes());
+            self.details
+                .insert(0, format!("Combined Log ({n})").into_bytes());
         }
     }
 
@@ -1130,11 +1460,29 @@ impl Logchecker {
         let drive_name = php::trim_bytes(m.g(2));
         if drive_name == b"(null) (null) (revision (null))" {
             self.account(b"Null drive used", 20, None, false, false);
-            return cat(&[b"<span class=\"log5\">Used Drive", m.g(1), b"</span>: <span class=\"bad\">", m.g(2), b"</span>"]);
+            return cat(&[
+                b"<span class=\"log5\">Used Drive",
+                m.g(1),
+                b"</span>: <span class=\"bad\">",
+                m.g(2),
+                b"</span>",
+            ]);
         }
         if FAKE_DRIVES.iter().any(|d| loose_eq(d, drive_name)) {
-            self.account(&cat(&[b"Virtual drive used: ", m.g(2)]), 20, None, false, false);
-            return cat(&[b"<span class=\"log5\">Used Drive", m.g(1), b"</span>: <span class=\"bad\">", m.g(2), b"</span>"]);
+            self.account(
+                &cat(&[b"Virtual drive used: ", m.g(2)]),
+                20,
+                None,
+                false,
+                false,
+            );
+            return cat(&[
+                b"<span class=\"log5\">Used Drive",
+                m.g(1),
+                b"</span>: <span class=\"bad\">",
+                m.g(2),
+                b"</span>",
+            ]);
         }
         self.get_drives(drive_name);
         let mut name = m.g(2).to_vec();
@@ -1144,7 +1492,15 @@ impl Logchecker {
             name.extend_from_slice(b" (not found in database)");
             b"badish"
         };
-        cat(&[b"<span class=\"log5\">Used Drive", m.g(1), b"</span>: <span class=\"", class, b"\">", &name, b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Used Drive",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            &name,
+            b"</span>",
+        ])
     }
 
     pub(crate) fn get_drives(&mut self, drive_name: &[u8]) {
@@ -1183,7 +1539,15 @@ impl Logchecker {
             self.account(b"Not a pressed cd", 0, None, true, true);
             b"badish"
         };
-        cat(&[b"<span class=\"log5\">Media type", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Media type",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn read_mode(&mut self, m: &M) -> Vec<u8> {
@@ -1194,7 +1558,15 @@ impl Logchecker {
             self.non_secure_mode = Some(m.g(2).to_vec());
             b"bad"
         };
-        let mut s = cat(&[b"<span class=\"log5\">Read mode", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"]);
+        let mut s = cat(&[
+            b"<span class=\"log5\">Read mode",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ]);
         if truthy(m.g(3)) {
             s.extend(cat(&[b"<span class=\"log4\">", m.g(3), b"</span>"]));
         }
@@ -1208,7 +1580,15 @@ impl Logchecker {
             self.secure_mode = false;
             b"bad"
         };
-        cat(&[b"<span class=\"log5\">Use cdparanoia mode", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Use cdparanoia mode",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn ripper_mode_xld(&mut self, m: &M) -> Vec<u8> {
@@ -1221,27 +1601,63 @@ impl Logchecker {
             self.secure_mode = false;
             b"bad"
         };
-        cat(&[b"<span class=\"log5\">Ripper mode", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Ripper mode",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn max_retry_count(&mut self, m: &M) -> Vec<u8> {
         let class: &[u8] = if cmp_str_num(m.g(2), Num::Int(10)).is_ge() {
             b"goodish"
         } else {
-            self.account(b"Low \"max retry count\" (potentially bad setting)", 0, None, false, false);
+            self.account(
+                b"Low \"max retry count\" (potentially bad setting)",
+                0,
+                None,
+                false,
+                false,
+            );
             b"badish"
         };
-        cat(&[b"<span class=\"log5\">Max retry count", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Max retry count",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn accurate_stream(&mut self, m: &M) -> Vec<u8> {
         let class: &[u8] = if loose_eq(m.g(2), b"Yes") {
             b"good"
         } else {
-            self.account(b"\"Utilize accurate stream\" should be yes", 20, None, false, false);
+            self.account(
+                b"\"Utilize accurate stream\" should be yes",
+                20,
+                None,
+                false,
+                false,
+            );
             b"bad"
         };
-        cat(&[b"<span class=\"log5\">Utilize accurate stream", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Utilize accurate stream",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn accurate_stream_eac_pre9(&mut self, m: &M) -> Vec<u8> {
@@ -1251,17 +1667,37 @@ impl Logchecker {
             self.account(b"\"accurate stream\" should be yes", 20, None, false, false);
             b"bad"
         };
-        cat(&[b", <span class=\"", class, b"\">", m.g(1), b"accurate stream</span>"])
+        cat(&[
+            b", <span class=\"",
+            class,
+            b"\">",
+            m.g(1),
+            b"accurate stream</span>",
+        ])
     }
 
     fn defeat_audio_cache(&mut self, m: &M) -> Vec<u8> {
         let class: &[u8] = if loose_eq(m.g(2), b"Yes") {
             b"good"
         } else {
-            self.account(b"\"Defeat audio cache\" should be yes", 10, None, false, false);
+            self.account(
+                b"\"Defeat audio cache\" should be yes",
+                10,
+                None,
+                false,
+                false,
+            );
             b"bad"
         };
-        cat(&[b"<span class=\"log5\">Defeat audio cache", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Defeat audio cache",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn defeat_audio_cache_eac_pre99(&mut self, m: &M) -> Vec<u8> {
@@ -1271,18 +1707,39 @@ impl Logchecker {
             self.account(b"Audio cache not disabled", 10, None, false, false);
             b"bad"
         };
-        cat(&[b" <span class=\"", class, b"\">", m.g(1), b"disable cache</span>"])
+        cat(&[
+            b" <span class=\"",
+            class,
+            b"\">",
+            m.g(1),
+            b"disable cache</span>",
+        ])
     }
 
     fn defeat_audio_cache_xld(&mut self, m: &M) -> Vec<u8> {
         let v = m.g(2);
-        let class: &[u8] = if loose_eq(&v[..v.len().min(2)], b"OK") || loose_eq(&v[..v.len().min(3)], b"YES") {
-            b"good"
-        } else {
-            self.account(b"\"Disable audio cache\" should be yes/ok", 10, None, false, false);
-            b"bad"
-        };
-        cat(&[b"<span class=\"log5\">Disable audio cache", m.g(1), b"</span>: <span class=\"", class, b"\">", v, b"</span>"])
+        let class: &[u8] =
+            if loose_eq(&v[..v.len().min(2)], b"OK") || loose_eq(&v[..v.len().min(3)], b"YES") {
+                b"good"
+            } else {
+                self.account(
+                    b"\"Disable audio cache\" should be yes/ok",
+                    10,
+                    None,
+                    false,
+                    false,
+                );
+                b"bad"
+            };
+        cat(&[
+            b"<span class=\"log5\">Disable audio cache",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            v,
+            b"</span>",
+        ])
     }
 
     fn c2_pointers(&mut self, m: &M) -> Vec<u8> {
@@ -1292,7 +1749,15 @@ impl Logchecker {
         } else {
             b"good"
         };
-        cat(&[b"<span class=\"log5\">Make use of C2 pointers", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Make use of C2 pointers",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn c2_pointers_eac_pre99(&mut self, m: &M) -> Vec<u8> {
@@ -1324,42 +1789,105 @@ impl Logchecker {
         } else {
             b"badish"
         };
-        cat(&[b"<span class=\"log5\">Read offset correction", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Read offset correction",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn fill_offset_samples(&mut self, m: &M) -> Vec<u8> {
         let class: &[u8] = if loose_eq(m.g(2), b"Yes") {
             b"good"
         } else {
-            self.account(b"Does not fill up missing offset samples with silence", 5, None, false, false);
+            self.account(
+                b"Does not fill up missing offset samples with silence",
+                5,
+                None,
+                false,
+                false,
+            );
             b"bad"
         };
-        cat(&[b"<span class=\"log5\">Fill up missing offset samples with silence", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Fill up missing offset samples with silence",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn delete_silent_blocks(&mut self, m: &M) -> Vec<u8> {
         let class: &[u8] = if loose_eq(m.g(3), b"Yes") {
-            self.account(b"Deletes leading and trailing silent blocks", 5, None, false, false);
+            self.account(
+                b"Deletes leading and trailing silent blocks",
+                5,
+                None,
+                false,
+                false,
+            );
             b"bad"
         } else {
             b"good"
         };
-        cat(&[b"<span class=\"log5\">Delete leading and trailing silent blocks", m.g(1), m.g(2), b"</span>: <span class=\"", class, b"\">", m.g(3), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Delete leading and trailing silent blocks",
+            m.g(1),
+            m.g(2),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(3),
+            b"</span>",
+        ])
     }
 
     fn null_samples(&mut self, m: &M) -> Vec<u8> {
         let class: &[u8] = if loose_eq(m.g(2), b"Yes") {
             b"good"
         } else {
-            self.account(b"Null samples should be used in CRC calculations", 5, None, false, false);
+            self.account(
+                b"Null samples should be used in CRC calculations",
+                5,
+                None,
+                false,
+                false,
+            );
             b"bad"
         };
-        cat(&[b"<span class=\"log5\">Null samples used in CRC calculations", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Null samples used in CRC calculations",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn normalize_eac(&mut self, m: &M) -> Vec<u8> {
-        self.account(b"Normalization should be not be active", 100, None, false, false);
-        cat(&[b"<span class=\"log5\">Normalize to", m.g(1), b"</span>: <span class=\"bad\">", m.g(2), b"</span>"])
+        self.account(
+            b"Normalization should be not be active",
+            100,
+            None,
+            false,
+            false,
+        );
+        cat(&[
+            b"<span class=\"log5\">Normalize to",
+            m.g(1),
+            b"</span>: <span class=\"bad\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn gap_handling(&mut self, m: &M) -> Vec<u8> {
@@ -1368,14 +1896,28 @@ impl Logchecker {
             self.account(b"Gap handling was not detected", 10, None, false, false);
             b"bad"
         } else if contains(v, b"Appended to next track") || contains(v, b"Left out") {
-            self.account(b"Gap handling should be appended to previous track", 10, None, false, false);
+            self.account(
+                b"Gap handling should be appended to previous track",
+                10,
+                None,
+                false,
+                false,
+            );
             b"bad"
         } else if contains(v, b"Appended to previous track") {
             b"good"
         } else {
             b"goodish"
         };
-        cat(&[b"<span class=\"log5\">Gap handling", m.g(1), b"</span>: <span class=\"", class, b"\">", v, b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Gap handling",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            v,
+            b"</span>",
+        ])
     }
 
     fn gap_handling_xld(&mut self, m: &M) -> Vec<u8> {
@@ -1389,7 +1931,15 @@ impl Logchecker {
             self.account(b"Incomplete gap handling", 10, None, false, false);
             b"badish"
         };
-        cat(&[b"<span class=\"log5\">Gap status", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Gap status",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn add_id3_tag(&mut self, m: &M) -> Vec<u8> {
@@ -1405,7 +1955,15 @@ impl Logchecker {
         } else {
             b"good"
         };
-        cat(&[b"<span class=\"log5\">Add ID3 tag", m.g(1), b"</span>: <span class=\"", class, b"\">", m.g(2), b"</span>"])
+        cat(&[
+            b"<span class=\"log5\">Add ID3 tag",
+            m.g(1),
+            b"</span>: <span class=\"",
+            class,
+            b"\">",
+            m.g(2),
+            b"</span>",
+        ])
     }
 
     fn crc_mismatch(&mut self, a: &[u8], b: &[u8], how: &str) -> &'static [u8] {
@@ -1419,8 +1977,12 @@ impl Logchecker {
                 Some(n) if n > 0 => format!(" ({}) ", self.curr_log),
                 _ => String::new(),
             };
-            self.bad_track
-                .push(format!("Rip {combined}was not done {how}, and experienced CRC mismatches (-20 points)").into_bytes());
+            self.bad_track.push(
+                format!(
+                    "Rip {combined}was not done {how}, and experienced CRC mismatches (-20 points)"
+                )
+                .into_bytes(),
+            );
             self.secure_mode = true;
         }
         b"bad"
@@ -1430,11 +1992,40 @@ impl Logchecker {
         match self.ripper {
             Some(Ripper::Eac) => {
                 let class = self.crc_mismatch(m.g(1), m.g(3), "in Secure mode");
-                cat(&[b"<span class=\"log4\">Test CRC <span class=\"", class, b"\">", m.g(1), b"</span></span>\n", m.g(2), b"<span class=\"log4\">Copy CRC <span class=\"", class, b"\">", m.g(3), b"</span></span>"])
+                cat(&[
+                    b"<span class=\"log4\">Test CRC <span class=\"",
+                    class,
+                    b"\">",
+                    m.g(1),
+                    b"</span></span>\n",
+                    m.g(2),
+                    b"<span class=\"log4\">Copy CRC <span class=\"",
+                    class,
+                    b"\">",
+                    m.g(3),
+                    b"</span></span>",
+                ])
             }
             Some(Ripper::Xld) => {
-                let class = self.crc_mismatch(m.g(2), m.g(5), "with Secure Ripper / in CDParanoia mode");
-                cat(&[b"<span class=\"log4\">CRC32 hash (test run)", m.g(1), b" <span class=\"", class, b"\">", m.g(2), b"</span></span>\n", m.g(3), b"<span class=\"log4\">CRC32 hash", m.g(4), b" <span class=\"", class, b"\">", m.g(5), b"</span></span>"])
+                let class =
+                    self.crc_mismatch(m.g(2), m.g(5), "with Secure Ripper / in CDParanoia mode");
+                cat(&[
+                    b"<span class=\"log4\">CRC32 hash (test run)",
+                    m.g(1),
+                    b" <span class=\"",
+                    class,
+                    b"\">",
+                    m.g(2),
+                    b"</span></span>\n",
+                    m.g(3),
+                    b"<span class=\"log4\">CRC32 hash",
+                    m.g(4),
+                    b" <span class=\"",
+                    class,
+                    b"\">",
+                    m.g(5),
+                    b"</span></span>",
+                ])
             }
             _ => vec![],
         }
@@ -1445,19 +2036,34 @@ impl Logchecker {
         let name = lower(m.g(1));
         let n = m.g(3);
         let zero = cmp_str_num(n, Num::Int(0)).is_eq();
-        let err = || if cmp_str_num(n, Num::Int(10)).is_gt() { dec(10) } else { Some((n.to_vec(), numeric_i64(n))) };
+        let err = || {
+            if cmp_str_num(n, Num::Int(10)).is_gt() {
+                dec(10)
+            } else {
+                Some((n.to_vec(), numeric_i64(n)))
+            }
+        };
         let one = cmp_str_num(n, Num::Int(1)).is_eq();
         let class: &[u8] = match name.as_slice() {
-            b"read error" | b"skipped (treated as error)" | b"inconsistency in error sectors" | b"damaged sector count" => {
+            b"read error"
+            | b"skipped (treated as error)"
+            | b"inconsistency in error sectors"
+            | b"damaged sector count" => {
                 if zero {
                     b"good"
                 } else {
                     let msg = match name.as_slice() {
-                        b"read error" => cat(&[b"Read error", if one { b"" } else { b"s" }, b" detected"]),
-                        b"skipped (treated as error)" => cat(&[b"Skipped error", if one { b"" } else { b"s" }, b" detected"]),
-                        b"inconsistency in error sectors" => {
-                            cat(&[b"Inconsistenc", if one { b"y" } else { b"ies" }, b" in error sectors detected"])
+                        b"read error" => {
+                            cat(&[b"Read error", if one { b"" } else { b"s" }, b" detected"])
                         }
+                        b"skipped (treated as error)" => {
+                            cat(&[b"Skipped error", if one { b"" } else { b"s" }, b" detected"])
+                        }
+                        b"inconsistency in error sectors" => cat(&[
+                            b"Inconsistenc",
+                            if one { b"y" } else { b"ies" },
+                            b" in error sectors detected",
+                        ]),
                         _ => cat(&[b"Damaged sector count of ", n]),
                     };
                     self.account_track(&msg, err());
@@ -1473,7 +2079,15 @@ impl Logchecker {
             }
             _ => return vec![],
         };
-        cat(&[b"<span class=\"log4\">", &text, b"</span> <span class=\"", class, b"\">", n, b"</span>"])
+        cat(&[
+            b"<span class=\"log4\">",
+            &text,
+            b"</span> <span class=\"",
+            class,
+            b"\">",
+            n,
+            b"</span>",
+        ])
     }
 
     /// `$this->details[] = $line`.
@@ -1492,7 +2106,9 @@ impl Logchecker {
             self.clear_details();
             if let Some(n) = self.combined {
                 self.push_detail(format!("Combined Log ({n})").into_bytes());
-                self.push_detail(format!("Invalid log ({}), no tracks!", self.curr_log).into_bytes());
+                self.push_detail(
+                    format!("Invalid log ({}), no tracks!", self.curr_log).into_bytes(),
+                );
             } else {
                 self.push_detail(b"Invalid log, no tracks!".to_vec());
             }
@@ -1501,7 +2117,14 @@ impl Logchecker {
     }
 
     /// account($Msg, $Decrease, $Score, $InclCombined, $Notice); decrease 0 = false.
-    pub(crate) fn account(&mut self, msg: &[u8], decrease: i64, score: Option<i64>, incl_combined: bool, notice: bool) {
+    pub(crate) fn account(
+        &mut self,
+        msg: &[u8],
+        decrease: i64,
+        score: Option<i64>,
+        incl_combined: bool,
+        notice: bool,
+    ) {
         let append1 = match (incl_combined, self.combined) {
             (true, Some(n)) if n > 0 => format!(" ({})", self.curr_log),
             _ => String::new(),
@@ -1537,7 +2160,11 @@ impl Logchecker {
     /// accountTrack; the decrease keeps PHP's original spelling (it may be a matched string).
     fn account_track(&mut self, msg: &[u8], decrease: Option<(Vec<u8>, i64)>) {
         let n = intval(&self.track_number);
-        let tn = if n < 10 { format!("0{n}").into_bytes() } else { self.track_number.clone() };
+        let tn = if n < 10 {
+            format!("0{n}").into_bytes()
+        } else {
+            self.track_number.clone()
+        };
         let mut append = vec![];
         if let Some((spelling, value)) = decrease.filter(|(s, _)| truthy(s)) {
             self.decrease_score_track += value;
@@ -1547,7 +2174,14 @@ impl Logchecker {
             Some(n) if n > 0 => format!(" ({})", self.curr_log),
             _ => String::new(),
         };
-        self.bad_track.push(cat(&[b"Track ", &tn, combined.as_bytes(), b": ", msg, &append]));
+        self.bad_track.push(cat(&[
+            b"Track ",
+            &tn,
+            combined.as_bytes(),
+            b": ",
+            msg,
+            &append,
+        ]));
     }
 }
 
@@ -1569,13 +2203,19 @@ fn dec(d: i64) -> Option<(Vec<u8>, i64)> {
 
 /// PHP intval() of a string: leading whitespace, optional sign, digits (saturating).
 fn intval(s: &[u8]) -> i64 {
-    let s = &s[s.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0B' | b'\x0C')).unwrap_or(s.len())..];
+    let s = &s[s
+        .iter()
+        .position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0B' | b'\x0C'))
+        .unwrap_or(s.len())..];
     let (neg, digits) = match s.first() {
         Some(b'-') => (true, &s[1..]),
         Some(b'+') => (false, &s[1..]),
         _ => (false, s),
     };
-    let end = digits.iter().position(|b| !b.is_ascii_digit()).unwrap_or(digits.len());
+    let end = digits
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(digits.len());
     let mut v: i64 = 0;
     for &d in &digits[..end] {
         v = v.saturating_mul(10).saturating_add((d - b'0') as i64);
@@ -1593,35 +2233,92 @@ fn numeric_i64(s: &[u8]) -> i64 {
 
 fn toc(m: &M) -> Vec<u8> {
     cat(&[
-        m.g(1), b"<span class=\"log4\">", m.g(2), b"</span>", m.g(3), b"<strong>|</strong>",
-        m.g(4), b"<span class=\"log1\">", m.g(5), b"</span>", m.g(7), b"<strong>|</strong>",
-        m.g(8), b"<span class=\"log1\">", m.g(9), b"</span>", m.g(11), b"<strong>|</strong>",
-        m.g(12), b"<span class=\"log1\">", m.g(13), b"</span>", m.g(14), b"<strong>|</strong>",
-        m.g(15), b"<span class=\"log1\">", m.g(16), b"</span>", m.g(17), b"\n",
+        m.g(1),
+        b"<span class=\"log4\">",
+        m.g(2),
+        b"</span>",
+        m.g(3),
+        b"<strong>|</strong>",
+        m.g(4),
+        b"<span class=\"log1\">",
+        m.g(5),
+        b"</span>",
+        m.g(7),
+        b"<strong>|</strong>",
+        m.g(8),
+        b"<span class=\"log1\">",
+        m.g(9),
+        b"</span>",
+        m.g(11),
+        b"<strong>|</strong>",
+        m.g(12),
+        b"<span class=\"log1\">",
+        m.g(13),
+        b"</span>",
+        m.g(14),
+        b"<strong>|</strong>",
+        m.g(15),
+        b"<span class=\"log1\">",
+        m.g(16),
+        b"</span>",
+        m.g(17),
+        b"\n",
     ])
 }
 
 fn ar_xld(m: &M) -> Vec<u8> {
     // PHP's `strpos(...) != -1` is always true, so the badish branch is unreachable.
     let conf = &m.g(6)[..m.g(6).len().saturating_sub(1)];
-    let class: &[u8] = if intval(conf) < 2 { b"goodish" } else { b"good" };
+    let class: &[u8] = if intval(conf) < 2 {
+        b"goodish"
+    } else {
+        b"good"
+    };
     cat(&[
-        b"<span class=\"log4\">AccurateRip signature", m.g(1), b": <span class=\"", class, b"\">", m.g(2), b"</span></span>\n",
-        m.g(3), b"<span class=\"", class, b"\">", m.g(4), m.g(5), m.g(6), b"</span>",
+        b"<span class=\"log4\">AccurateRip signature",
+        m.g(1),
+        b": <span class=\"",
+        class,
+        b"\">",
+        m.g(2),
+        b"</span></span>\n",
+        m.g(3),
+        b"<span class=\"",
+        class,
+        b"\">",
+        m.g(4),
+        m.g(5),
+        m.g(6),
+        b"</span>",
     ])
 }
 
 fn ar_summary_conf_xld(m: &M) -> Vec<u8> {
     let class: &[u8] = if loose_eq(&lower(php::trim_bytes(m.g(2))), b"ok") {
-        if cmp_str_num(m.g(3), Num::Int(2)).is_lt() { b"goodish" } else { b"good" }
+        if cmp_str_num(m.g(3), Num::Int(2)).is_lt() {
+            b"goodish"
+        } else {
+            b"good"
+        }
     } else {
         b"badish"
     };
-    cat(&[m.g(1), b"<span class =\"", class, b"\">", &m.g(0)[m.g(1).len()..], b"</span>"])
+    cat(&[
+        m.g(1),
+        b"<span class =\"",
+        class,
+        b"\">",
+        &m.g(0)[m.g(1).len()..],
+        b"</span>",
+    ])
 }
 
 fn ar_summary_conf(m: &M) -> Vec<u8> {
-    let class: &[u8] = if cmp_str_num(m.g(3), Num::Int(2)).is_lt() { b"goodish" } else { b"good" };
+    let class: &[u8] = if cmp_str_num(m.g(3), Num::Int(2)).is_lt() {
+        b"goodish"
+    } else {
+        b"good"
+    };
     cat(&[b"<span class =\"", class, b"\">", m.g(0), b"</span>"])
 }
 
@@ -1630,13 +2327,32 @@ fn xld_all_stat(m: &M) -> Vec<u8> {
     let name = lower(m.g(1));
     let zero = cmp_str_num(m.g(3), Num::Int(0)).is_eq();
     let class: &[u8] = match name.as_slice() {
-        b"read error" | b"skipped (treated as error)" | b"inconsistency in error sectors" | b"damaged sector count" => {
-            if zero { b"good" } else { b"bad" }
+        b"read error"
+        | b"skipped (treated as error)"
+        | b"inconsistency in error sectors"
+        | b"damaged sector count" => {
+            if zero {
+                b"good"
+            } else {
+                b"bad"
+            }
         }
         _ if XLD_SOFT_STATS.contains(&name.as_slice()) => {
-            if zero { b"goodish" } else { b"badish" }
+            if zero {
+                b"goodish"
+            } else {
+                b"badish"
+            }
         }
         _ => return vec![],
     };
-    cat(&[b"<span class=\"log4\">", &text, b"</span> <span class=\"", class, b"\">", m.g(3), b"</span>"])
+    cat(&[
+        b"<span class=\"log4\">",
+        &text,
+        b"</span> <span class=\"",
+        class,
+        b"\">",
+        m.g(3),
+        b"</span>",
+    ])
 }

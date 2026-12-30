@@ -1,9 +1,9 @@
 //! Port of Parser/EAC/Translator.php.
 
 use regex::{NoExpand, Regex, RegexBuilder};
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
-use serde_json::{Map, Value};
 
 macro_rules! languages {
     ($($code:literal),*) => {
@@ -15,7 +15,10 @@ macro_rules! languages {
         }
     };
 }
-languages!("bg", "cs", "de", "en", "es", "fr", "it", "jp", "ko", "nl", "pl", "ru", "se", "sk", "sr", "zh", "master");
+languages!(
+    "bg", "cs", "de", "en", "es", "fr", "it", "jp", "ko", "nl", "pl", "ru", "se", "sk", "sr", "zh",
+    "master"
+);
 
 fn load(code: &str) -> Option<Map<String, Value>> {
     serde_json::from_str(language_file(code)?).ok()
@@ -42,7 +45,8 @@ pub fn translate(log: &str, code: &str) -> Result<String, String> {
 
 /// A language's (pattern, English) replacements in file order, compiled once per process.
 fn rules(code: &str) -> Result<&'static [(Regex, String)], String> {
-    static CACHE: LazyLock<Mutex<HashMap<String, &'static [(Regex, String)]>>> = LazyLock::new(Default::default);
+    static CACHE: LazyLock<Mutex<HashMap<String, &'static [(Regex, String)]>>> =
+        LazyLock::new(Default::default);
     if let Some(r) = CACHE.lock().unwrap().get(code) {
         return Ok(r);
     }
@@ -53,7 +57,9 @@ fn rules(code: &str) -> Result<&'static [(Regex, String)], String> {
     let mut rules = vec![];
     for (key, value) in &translation {
         // PHP empty(): missing, "" or "0".
-        let Some(Value::String(en)) = english.get(key) else { continue };
+        let Some(Value::String(en)) = english.get(key) else {
+            continue;
+        };
         if en.is_empty() || en == "0" {
             continue;
         }
@@ -65,7 +71,10 @@ fn rules(code: &str) -> Result<&'static [(Regex, String)], String> {
         // Case-insensitive for most things, but not "No", "Yes", etc. (keys up to 16).
         let insensitive = key.parse::<i64>().map_or(true, |k| k > 16);
         for v in values {
-            let re = RegexBuilder::new(&regex::escape(v)).case_insensitive(insensitive).build().unwrap();
+            let re = RegexBuilder::new(&regex::escape(v))
+                .case_insensitive(insensitive)
+                .build()
+                .unwrap();
             rules.push((re, en.clone()));
         }
     }
@@ -88,11 +97,16 @@ pub fn get_language(log: &str) -> Option<Language> {
                 name_english: lang["name_english"].as_str().unwrap().into(),
             };
             for s in lang["eac_strings"].as_array().unwrap() {
-                let re = RegexBuilder::new(&regex::escape(s.as_str().unwrap())).case_insensitive(true).build().unwrap();
+                let re = RegexBuilder::new(&regex::escape(s.as_str().unwrap()))
+                    .case_insensitive(true)
+                    .build()
+                    .unwrap();
                 out.push((re, entry.clone()));
             }
         }
         out
     });
-    RULES.iter().find_map(|(re, lang)| re.is_match(log).then(|| lang.clone()))
+    RULES
+        .iter()
+        .find_map(|(re, lang)| re.is_match(log).then(|| lang.clone()))
 }

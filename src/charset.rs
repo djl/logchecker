@@ -10,12 +10,20 @@ pub fn analyze(data: &[u8]) -> (String, f64) {
         ud.handle_data(chunk);
     }
     let (charset, confidence) = ud.data_end();
-    if charset.is_empty() { ("none".into(), 0.0) } else { (charset.to_ascii_lowercase(), confidence as f64) }
+    if charset.is_empty() {
+        ("none".into(), 0.0)
+    } else {
+        (charset.to_ascii_lowercase(), confidence as f64)
+    }
 }
 
 /// Util::decodeEncoding. Err is PHP's RuntimeException ("could not detect log encoding").
 pub fn decode_encoding(log: &[u8]) -> Result<Vec<u8>, ()> {
-    let utf8 = |bytes: &[u8]| std::str::from_utf8(bytes).map(|s| s.as_bytes().to_vec()).map_err(|_| ());
+    let utf8 = |bytes: &[u8]| {
+        std::str::from_utf8(bytes)
+            .map(|s| s.as_bytes().to_vec())
+            .map_err(|_| ())
+    };
     // Whipper uses UTF-8, and chardet may misdetect it.
     if crate::logchecker::contains(log, b"Log created by: whipper") {
         return utf8(log);
@@ -55,7 +63,13 @@ pub fn decode_encoding(log: &[u8]) -> Result<Vec<u8>, ()> {
 
 /// mb_convert_encoding from UTF-16: malformed units become '?'.
 fn utf16_lossy(data: &[u8], unit: fn([u8; 2]) -> u16) -> Vec<u8> {
-    let units = data.chunks(2).map(|c| if c.len() == 2 { Some(unit([c[0], c[1]])) } else { None });
+    let units = data.chunks(2).map(|c| {
+        if c.len() == 2 {
+            Some(unit([c[0], c[1]]))
+        } else {
+            None
+        }
+    });
     let mut out = String::new();
     let mut iter = units.peekable();
     while let Some(u) = iter.next() {
@@ -114,7 +128,8 @@ fn iconv(charset: &str, data: &[u8]) -> Option<Vec<u8>> {
         "iso-2022-jp" => encoding_rs::ISO_2022_JP,
         _ => return None,
     };
-    enc.decode_without_bom_handling_and_without_replacement(data).map(|s| s.into_owned().into_bytes())
+    enc.decode_without_bom_handling_and_without_replacement(data)
+        .map(|s| s.into_owned().into_bytes())
 }
 
 /// EUC-TW: ASCII, two bytes 0xA1-0xFE (plane 1), or 0x8E, plane byte, two bytes (planes 1-16).
@@ -131,7 +146,10 @@ fn euc_tw(data: &[u8]) -> Option<Vec<u8>> {
         }
         let (plane, b1, b2) = if b == 0x8E {
             let (&p, &b1, &b2) = (data.get(i + 1)?, data.get(i + 2)?, data.get(i + 3)?);
-            if !(0xA1..=0xB0).contains(&p) || !(0xA1..=0xFE).contains(&b1) || !(0xA1..=0xFE).contains(&b2) {
+            if !(0xA1..=0xB0).contains(&p)
+                || !(0xA1..=0xFE).contains(&b1)
+                || !(0xA1..=0xFE).contains(&b2)
+            {
                 return None;
             }
             i += 4;
@@ -146,7 +164,10 @@ fn euc_tw(data: &[u8]) -> Option<Vec<u8>> {
         };
         let key = (plane << 16) | ((b1 as u32) << 8) | b2 as u32;
         let table = crate::multibyte_data::EUC_TW;
-        let cp = table.binary_search_by_key(&key, |&(k, _)| k).ok().map(|j| table[j].1)?;
+        let cp = table
+            .binary_search_by_key(&key, |&(k, _)| k)
+            .ok()
+            .map(|j| table[j].1)?;
         out.push(char::from_u32(cp)?);
     }
     Some(out.into_bytes())
@@ -209,7 +230,11 @@ fn hz_gb2312(data: &[u8]) -> Option<Vec<u8>> {
 
 /// ISO-2022-CN / ISO-2022-KR: `designation` (ESC $ ) A or ESC $ ) C) loads the plane,
 /// SO (0x0E) shifts to it, SI (0x0F) shifts back to ASCII.
-fn iso_2022(data: &[u8], designation: &[u8; 4], enc: &'static encoding_rs::Encoding) -> Option<Vec<u8>> {
+fn iso_2022(
+    data: &[u8],
+    designation: &[u8; 4],
+    enc: &'static encoding_rs::Encoding,
+) -> Option<Vec<u8>> {
     let mut out = String::with_capacity(data.len());
     let mut i = 0;
     let mut designated = false;
@@ -255,7 +280,9 @@ fn utf32be(data: &[u8]) -> Option<Vec<u8>> {
     if !data.len().is_multiple_of(4) {
         return None;
     }
-    data.as_chunks::<4>().0.iter()
+    data.as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| char::from_u32(u32::from_be_bytes([c[0], c[1], c[2], c[3]])))
         .collect::<Option<String>>()
         .map(String::into_bytes)
@@ -267,12 +294,18 @@ mod tests {
 
     #[test]
     fn utf16_bad_units_become_question_marks() {
-        assert_eq!(utf16_lossy(&[0x41, 0, 0x00, 0xD8, 0x42, 0, 7], u16::from_le_bytes), b"A?B?");
+        assert_eq!(
+            utf16_lossy(&[0x41, 0, 0x00, 0xD8, 0x42, 0, 7], u16::from_le_bytes),
+            b"A?B?"
+        );
     }
 
     #[test]
     fn iconv_strict() {
-        assert_eq!(iconv("windows-1251", b"\xCF\xF0"), Some("Пр".as_bytes().to_vec()));
+        assert_eq!(
+            iconv("windows-1251", b"\xCF\xF0"),
+            Some("Пр".as_bytes().to_vec())
+        );
         assert_eq!(iconv("windows-1252", b"\x81"), None);
         assert_eq!(iconv("ascii", b"\x80"), None);
     }
@@ -281,14 +314,26 @@ mod tests {
     #[test]
     fn iconv_exotic_multibyte() {
         let utf8 = "中文測試".as_bytes();
-        assert_eq!(iconv("euc-tw", b"\xC4\xE3\xC5\xC6\xE0\xC1\xE6\xDC"), Some(utf8.to_vec()));
+        assert_eq!(
+            iconv("euc-tw", b"\xC4\xE3\xC5\xC6\xE0\xC1\xE6\xDC"),
+            Some(utf8.to_vec())
+        );
         // The same text as HZ-GB-2312 and ISO-2022-CN (simplified spelling, GB2312-80).
         let utf8_gb = "中文测试".as_bytes();
         assert_eq!(iconv("hz-gb-2312", b"~{VPND2bJT~}"), Some(utf8_gb.to_vec()));
-        assert_eq!(iconv("hz-gb-2312", b"a~~b~{VP~}c~\n"), Some("a~b中c".as_bytes().to_vec()));
-        assert_eq!(iconv("iso-2022-cn", b"\x1B$)A\x0EVPND2bJT\x0F"), Some(utf8_gb.to_vec()));
+        assert_eq!(
+            iconv("hz-gb-2312", b"a~~b~{VP~}c~\n"),
+            Some("a~b中c".as_bytes().to_vec())
+        );
+        assert_eq!(
+            iconv("iso-2022-cn", b"\x1B$)A\x0EVPND2bJT\x0F"),
+            Some(utf8_gb.to_vec())
+        );
         let utf8_kr = "한국어시험".as_bytes();
-        assert_eq!(iconv("iso-2022-kr", b"\x1B$)C\x0EGQ19>n=CGh\x0F"), Some(utf8_kr.to_vec()));
+        assert_eq!(
+            iconv("iso-2022-kr", b"\x1B$)C\x0EGQ19>n=CGh\x0F"),
+            Some(utf8_kr.to_vec())
+        );
         // Invalid input fails the whole log, like PHP's iconv returning false.
         assert_eq!(iconv("euc-tw", b"\x8E\xB1\xA1"), None); // truncated 4-byte form
         assert_eq!(iconv("euc-tw", b"\xFF\xA1"), None); // bad lead byte
@@ -303,13 +348,29 @@ mod tests {
         assert_eq!(analyze(b""), ("none".into(), 0.0));
         assert_eq!(analyze(b"hello"), ("ascii".into(), 1.0));
         assert_eq!(analyze(b"hello\xA0world"), ("iso-8859-1".into(), 1.0));
-        assert_eq!(analyze(b"\xEF\xBB\xBFhello"), ("utf-8-sig".into(), 0.99_f32 as f64));
+        assert_eq!(
+            analyze(b"\xEF\xBB\xBFhello"),
+            ("utf-8-sig".into(), 0.99_f32 as f64)
+        );
         assert_eq!(analyze(b"\xFE\xFFa"), ("utf-16".into(), 0.99_f32 as f64));
-        assert_eq!(analyze(b"\xFF\xFE\x00\x00"), ("utf-32".into(), 0.99_f32 as f64));
-        assert_eq!(analyze(b"hello ~{<:Ky2;S{#,~} world"), ("hz-gb-2312".into(), 0.99_f32 as f64));
-        assert_eq!(analyze(b"hello \x1b$B$\"$$$&$($*\x1b(B world"), ("iso-2022-jp".into(), 0.99_f32 as f64));
-        let heb_l = b" \xF9\xEC\xE5\xED \xE7\xE1\xF8\xE9\xED \xEE\xE4 \xF0\xF9\xEE\xF2 \xE4\xE9\xE5\xED ".repeat(40);
-        let heb_v = b" \xED\xE5\xEC\xF9 \xED\xE9\xF8\xE1\xE7 \xE4\xEE \xF2\xEE\xF9\xF0 \xED\xE5\xE9\xE4 ".repeat(40);
+        assert_eq!(
+            analyze(b"\xFF\xFE\x00\x00"),
+            ("utf-32".into(), 0.99_f32 as f64)
+        );
+        assert_eq!(
+            analyze(b"hello ~{<:Ky2;S{#,~} world"),
+            ("hz-gb-2312".into(), 0.99_f32 as f64)
+        );
+        assert_eq!(
+            analyze(b"hello \x1b$B$\"$$$&$($*\x1b(B world"),
+            ("iso-2022-jp".into(), 0.99_f32 as f64)
+        );
+        let heb_l =
+            b" \xF9\xEC\xE5\xED \xE7\xE1\xF8\xE9\xED \xEE\xE4 \xF0\xF9\xEE\xF2 \xE4\xE9\xE5\xED "
+                .repeat(40);
+        let heb_v =
+            b" \xED\xE5\xEC\xF9 \xED\xE9\xF8\xE1\xE7 \xE4\xEE \xF2\xEE\xF9\xF0 \xED\xE5\xE9\xE4 "
+                .repeat(40);
         assert_eq!(analyze(&heb_l).0, "windows-1255");
         assert_eq!(analyze(&heb_v).0, "iso-8859-8");
     }
@@ -325,7 +386,10 @@ mod tests {
                 format!("{name}\t{cs}\t{:016x}\n", conf.to_bits())
             })
             .collect();
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/charset_golden.tsv");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/charset_golden.tsv"
+        );
         if std::env::var_os("UPDATE_GOLDEN").is_some() {
             std::fs::write(path, &got).unwrap();
         }
@@ -338,14 +402,40 @@ mod tests {
 
     fn golden_corpus() -> Vec<(String, Vec<u8>)> {
         const SINGLE_BYTE: [&str; 30] = [
-            "iso-8859-1", "iso-8859-2", "iso-8859-3", "iso-8859-4", "iso-8859-5", "iso-8859-6", "iso-8859-7",
-            "iso-8859-8", "iso-8859-9", "iso-8859-10", "iso-8859-11", "iso-8859-13", "iso-8859-15", "iso-8859-16",
-            "windows-1250", "windows-1251", "windows-1252", "windows-1253", "windows-1255", "windows-1256",
-            "windows-1257", "windows-1258", "ibm852", "ibm855", "ibm866", "koi8-r", "tis-620", "viscii",
-            "mac-centraleurope", "mac-cyrillic",
+            "iso-8859-1",
+            "iso-8859-2",
+            "iso-8859-3",
+            "iso-8859-4",
+            "iso-8859-5",
+            "iso-8859-6",
+            "iso-8859-7",
+            "iso-8859-8",
+            "iso-8859-9",
+            "iso-8859-10",
+            "iso-8859-11",
+            "iso-8859-13",
+            "iso-8859-15",
+            "iso-8859-16",
+            "windows-1250",
+            "windows-1251",
+            "windows-1252",
+            "windows-1253",
+            "windows-1255",
+            "windows-1256",
+            "windows-1257",
+            "windows-1258",
+            "ibm852",
+            "ibm855",
+            "ibm866",
+            "koi8-r",
+            "tis-620",
+            "viscii",
+            "mac-centraleurope",
+            "mac-cyrillic",
         ];
         use encoding_rs::{BIG5, EUC_JP, EUC_KR, GB18030, GBK, ISO_2022_JP, SHIFT_JIS};
-        const MULTI_BYTE: [&encoding_rs::Encoding; 7] = [SHIFT_JIS, EUC_JP, ISO_2022_JP, GBK, GB18030, BIG5, EUC_KR];
+        const MULTI_BYTE: [&encoding_rs::Encoding; 7] =
+            [SHIFT_JIS, EUC_JP, ISO_2022_JP, GBK, GB18030, BIG5, EUC_KR];
         // Also put these languages' text across the 256 KiB chunk edge.
         const EDGE_LANGS: [&str; 5] = ["cs", "de", "jp", "ru", "zh"];
 
@@ -361,11 +451,12 @@ mod tests {
             }
         }
 
-        let mut files: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/languages"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "json"))
-            .collect();
+        let mut files: Vec<_> =
+            std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/languages"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect();
         files.sort();
         let mut out = vec![];
         let mut seen = std::collections::HashSet::new();
@@ -378,29 +469,53 @@ mod tests {
         for f in files {
             let lang = f.file_stem().unwrap().to_str().unwrap().to_string();
             let mut text = String::new();
-            strings(&serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap(), &mut text);
+            strings(
+                &serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap(),
+                &mut text,
+            );
             let mut encoded = vec![
                 ("utf-8".to_string(), text.clone().into_bytes()),
-                ("utf-16le".to_string(), text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
-                ("utf-16be".to_string(), text.encode_utf16().flat_map(u16::to_be_bytes).collect()),
+                (
+                    "utf-16le".to_string(),
+                    text.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+                ),
+                (
+                    "utf-16be".to_string(),
+                    text.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+                ),
             ];
             // Characters a charset can't encode are dropped.
             for cs in SINGLE_BYTE {
                 let table = crate::codepages::table(cs).unwrap();
-                let bytes = text.chars().filter_map(|c| table.iter().position(|&cp| cp == c as u32).map(|b| b as u8));
+                let bytes = text
+                    .chars()
+                    .filter_map(|c| table.iter().position(|&cp| cp == c as u32).map(|b| b as u8));
                 encoded.push((cs.to_string(), bytes.collect()));
             }
             for enc in MULTI_BYTE {
-                let kept: String = text.chars().filter(|c| !enc.encode(c.encode_utf8(&mut [0; 4])).2).collect();
-                encoded.push((enc.name().to_ascii_lowercase(), enc.encode(&kept).0.into_owned()));
+                let kept: String = text
+                    .chars()
+                    .filter(|c| !enc.encode(c.encode_utf8(&mut [0; 4])).2)
+                    .collect();
+                encoded.push((
+                    enc.name().to_ascii_lowercase(),
+                    enc.encode(&kept).0.into_owned(),
+                ));
             }
             for (cs, bytes) in encoded {
                 for len in [60, 400, bytes.len()] {
-                    add(format!("{lang}\t{cs}\t{len}"), bytes[..len.min(bytes.len())].to_vec());
+                    add(
+                        format!("{lang}\t{cs}\t{len}"),
+                        bytes[..len.min(bytes.len())].to_vec(),
+                    );
                 }
                 if EDGE_LANGS.contains(&lang.as_str()) {
                     for pad in [1, 2] {
-                        let data = [&b"A".repeat(256 * 1024 - pad)[..], &bytes[..bytes.len().min(5000)]].concat();
+                        let data = [
+                            &b"A".repeat(256 * 1024 - pad)[..],
+                            &bytes[..bytes.len().min(5000)],
+                        ]
+                        .concat();
                         add(format!("{lang}\t{cs}\tedge-{pad}"), data);
                     }
                 }

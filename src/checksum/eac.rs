@@ -39,7 +39,10 @@ pub fn validate(data: &[u8]) -> &'static str {
 /// as in eac_logchecker.py.
 pub fn entry_statuses(data: &[u8]) -> Vec<Status> {
     match get_logs(data) {
-        Some(logs) => logs.iter().map(|(text, modified)| verify(text, *modified)).collect(),
+        Some(logs) => logs
+            .iter()
+            .map(|(text, modified)| verify(text, *modified))
+            .collect(),
         None => vec![Status::No],
     }
 }
@@ -48,13 +51,20 @@ fn decode_utf16le(data: &[u8]) -> Option<String> {
     if !data.len().is_multiple_of(2) {
         return None;
     }
-    let units = data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]]));
-    char::decode_utf16(units).collect::<Result<String, _>>().ok()
+    let units = data
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes([c[0], c[1]]));
+    char::decode_utf16(units)
+        .collect::<Result<String, _>>()
+        .ok()
 }
 
 /// Decode the log and split it into (text, modified) entries.
 fn get_logs(data: &[u8]) -> Option<Vec<(String, bool)>> {
-    static SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\n==== .* [A-Z0-9]+ ====").unwrap());
+    static SPLIT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\n\n==== .* [A-Z0-9]+ ====").unwrap());
     static SEPARATOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^-]-{60}[^-]").unwrap());
 
     let mut text = decode_utf16le(data)?;
@@ -67,7 +77,10 @@ fn get_logs(data: &[u8]) -> Option<Vec<(String, bool)>> {
     if let Some(pos) = text.find('\0') {
         text.truncate(pos);
     }
-    if text.split('\n').any(|line| line.chars().count() + 1 > MAX_LINE_LENGTH) {
+    if text
+        .split('\n')
+        .any(|line| line.chars().count() + 1 > MAX_LINE_LENGTH)
+    {
         return None;
     }
 
@@ -123,7 +136,10 @@ fn verify(text: &str, modified: bool) -> Status {
     };
     let needle = format!("\n\n==== {}", &caps[1]);
     let (unsigned, rest) = text.split_once(&needle).unwrap();
-    let old_checksum = crate::php::trim(rest).split_ascii_whitespace().next().unwrap_or("");
+    let old_checksum = crate::php::trim(rest)
+        .split_ascii_whitespace()
+        .next()
+        .unwrap_or("");
     if !has_version {
         return Status::No;
     }
@@ -142,7 +158,10 @@ fn checksum(unsigned: &str) -> String {
         .filter(|c| !matches!(c, '\r' | '\n' | '\u{FEFF}' | '\u{FFFE}'))
         .flat_map(|c| {
             let mut buf = [0u16; 2];
-            c.encode_utf16(&mut buf).iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<_>>()
+            c.encode_utf16(&mut buf)
+                .iter()
+                .flat_map(|u| u.to_le_bytes())
+                .collect::<Vec<_>>()
         })
         .collect();
     let cipher = Rijndael256::new(&EAC_KEY);

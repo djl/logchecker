@@ -1,11 +1,11 @@
 pub mod charset;
 pub mod checksum;
 mod codepages;
+pub mod logchecker;
 mod multibyte_data;
 pub mod php;
 pub mod ripper;
 pub mod translator;
-pub mod logchecker;
 mod uchardet;
 mod uchardet_data;
 mod whipper;

@@ -6,7 +6,8 @@ use regex::bytes::Regex;
 use std::sync::LazyLock;
 
 pub fn validate(data: &[u8]) -> &'static str {
-    static HASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"SHA-256 hash: ([A-Z0-9]+)\z").unwrap());
+    static HASH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"SHA-256 hash: ([A-Z0-9]+)\z").unwrap());
     // Trimmed, so PCRE's `$` can only mean end of string.
     let log = crate::php::trim_bytes(data);
     let Some(caps) = HASH.captures(log) else {

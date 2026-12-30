@@ -140,17 +140,19 @@ pub fn numeric(s: &[u8]) -> Option<Num> {
     if i != b.len() {
         return None;
     }
-    if is_int
-        && let Ok(v) = t.parse::<i64>() {
-            return Some(Num::Int(v));
-        }
+    if is_int && let Ok(v) = t.parse::<i64>() {
+        return Some(Num::Int(v));
+    }
     t.parse::<f64>().ok().map(Num::Float)
 }
 
 fn cmp_num(a: Num, b: Num) -> std::cmp::Ordering {
     match (a, b) {
         (Num::Int(x), Num::Int(y)) => x.cmp(&y),
-        _ => a.f().partial_cmp(&b.f()).unwrap_or(std::cmp::Ordering::Less),
+        _ => a
+            .f()
+            .partial_cmp(&b.f())
+            .unwrap_or(std::cmp::Ordering::Less),
     }
 }
 
@@ -185,15 +187,27 @@ pub fn float_to_string(f: f64) -> String {
         return if f > 0.0 { "INF".into() } else { "-INF".into() };
     }
     if f == 0.0 {
-        return if f.is_sign_negative() { "-0".into() } else { "0".into() };
+        return if f.is_sign_negative() {
+            "-0".into()
+        } else {
+            "0".into()
+        };
     }
     // Like printf %.17G with shortest digits: scientific when exponent < -4 or >= 15.
     let sci = format!("{f:e}");
     let (mantissa, exp) = sci.split_once('e').unwrap();
     let exp: i32 = exp.parse().unwrap();
     if !(-4..15).contains(&exp) {
-        let mantissa = if mantissa.contains('.') { mantissa.to_string() } else { format!("{mantissa}.0") };
-        format!("{mantissa}E{}{}", if exp < 0 { "-" } else { "+" }, exp.abs())
+        let mantissa = if mantissa.contains('.') {
+            mantissa.to_string()
+        } else {
+            format!("{mantissa}.0")
+        };
+        format!(
+            "{mantissa}E{}{}",
+            if exp < 0 { "-" } else { "+" },
+            exp.abs()
+        )
     } else {
         format!("{f}")
     }
@@ -232,15 +246,26 @@ pub fn version_compare(a: &str, b: &str) -> i32 {
     // One side has tokens left: PHP recurses on the rest of that string.
     let rest = |it: &mut dyn Iterator<Item = &str>| it.collect::<Vec<_>>().join(".");
     if let Some(&p1) = ta.peek() {
-        compare = if digit(p1) { 1 } else { version_compare(&rest(&mut ta), "#N#") };
+        compare = if digit(p1) {
+            1
+        } else {
+            version_compare(&rest(&mut ta), "#N#")
+        };
     } else if let Some(&p2) = tb.peek() {
-        compare = if digit(p2) { -1 } else { version_compare("#N#", &rest(&mut tb)) };
+        compare = if digit(p2) {
+            -1
+        } else {
+            version_compare("#N#", &rest(&mut tb))
+        };
     }
     compare
 }
 
 fn strtol(t: &str) -> i64 {
-    let end = t.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(t.len());
+    let end = t
+        .bytes()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(t.len());
     t[..end].parse().unwrap_or(i64::MAX)
 }
 
@@ -274,9 +299,24 @@ fn canonicalize(v: &str) -> String {
 }
 
 fn special_form(a: &str, b: &str) -> i32 {
-    const FORMS: [(&str, i32); 10] =
-        [("dev", 0), ("alpha", 1), ("a", 1), ("beta", 2), ("b", 2), ("RC", 3), ("rc", 3), ("#", 4), ("pl", 5), ("p", 5)];
-    let order = |f: &str| FORMS.iter().find(|(name, _)| f.starts_with(name)).map_or(-1, |&(_, o)| o);
+    const FORMS: [(&str, i32); 10] = [
+        ("dev", 0),
+        ("alpha", 1),
+        ("a", 1),
+        ("beta", 2),
+        ("b", 2),
+        ("RC", 3),
+        ("rc", 3),
+        ("#", 4),
+        ("pl", 5),
+        ("p", 5),
+    ];
+    let order = |f: &str| {
+        FORMS
+            .iter()
+            .find(|(name, _)| f.starts_with(name))
+            .map_or(-1, |&(_, o)| o)
+    };
     (order(a) - order(b)).signum()
 }
 
