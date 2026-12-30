@@ -119,8 +119,7 @@ fn run() -> Result<ExitCode, String> {
         json.into_bytes()
     } else {
         let raw = std::fs::read(file).map_err(read_error)?;
-        let log = charset::decode_encoding(&raw)
-            .map_err(|()| "Could not properly decode log encoding")?;
+        let log = charset::decode_encoding(&raw).ok_or("Could not properly decode log encoding")?;
         if cmd == "translate" {
             translate(&log, language, output.is_none())?
         } else {

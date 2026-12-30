@@ -16,7 +16,10 @@ in
   languages.rust = {
     enable = true;
     channel = "stable";
-    targets = [ "x86_64-unknown-linux-gnu" "aarch64-unknown-linux-musl" ];
+    targets = [
+      "x86_64-unknown-linux-gnu"
+      "aarch64-unknown-linux-musl"
+    ];
   };
 
   packages = [
@@ -24,6 +27,14 @@ in
     pkgs.qemu-user # tests on other architectures
     pkgs.cargo-fuzz
   ];
+
+  git-hooks.hooks = {
+    rustfmt.enable = true;
+    clippy = {
+      enable = true;
+      settings.denyWarnings = true;
+    };
+  };
 
   env.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = pkgs.lib.mkForce "${staticLinker}";
 

@@ -43,9 +43,11 @@ pub fn translate(log: &str, code: &str) -> Result<String, String> {
     Ok(log)
 }
 
+type Rules = [(Regex, String)];
+
 /// A language's (pattern, English) replacements in file order, compiled once per process.
-fn rules(code: &str) -> Result<&'static [(Regex, String)], String> {
-    static CACHE: LazyLock<Mutex<HashMap<String, &'static [(Regex, String)]>>> =
+fn rules(code: &str) -> Result<&'static Rules, String> {
+    static CACHE: LazyLock<Mutex<HashMap<String, &'static Rules>>> =
         LazyLock::new(Default::default);
     if let Some(r) = CACHE.lock().unwrap().get(code) {
         return Ok(r);

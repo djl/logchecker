@@ -297,8 +297,8 @@ impl Logchecker {
 
     pub fn parse(&mut self) {
         match crate::charset::decode_encoding(&self.log) {
-            Ok(log) => self.log = log,
-            Err(()) => {
+            Some(log) => self.log = log,
+            None => {
                 self.score = 0;
                 self.account(
                     b"Could not detect log encoding, log is corrupt.",
