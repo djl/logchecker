@@ -9,7 +9,8 @@ fn fix(p: &str) -> String {
     format!("{FIX}/{p}")
 }
 
-// tests/Check/Checksum/EACTest.php
+// tests/Check/Checksum/EACTest.php; its fixtures are the same files as eac_logchecker.py's
+// (tests/fixtures/eac/), so both tests share that directory.
 #[test]
 fn php_eac_checksum() {
     let expected = [
@@ -17,7 +18,7 @@ fn php_eac_checksum() {
         INVALID, INVALID, MISSING, OK, MISSING, MISSING, MISSING, MISSING, MISSING, MISSING, MISSING, INVALID, INVALID,
     ];
     for (i, want) in expected.iter().enumerate() {
-        let path = fix(&format!("logchecker/eac/checksum/{:02}.log", i + 1));
+        let path = fix(&format!("eac/{:02}.log", i + 1));
         assert_eq!(eac::validate(&std::fs::read(&path).unwrap()), *want, "{path}");
     }
 }
