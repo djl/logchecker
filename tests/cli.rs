@@ -18,7 +18,7 @@ fn analyze_prints_json() {
     assert_eq!(v["ripper"], "EAC");
     assert!(v["score"].is_i64() && v["details"].is_array());
     assert_eq!(run(&["analyze", "missing.log"]), ("Invalid file\n".into(), 1));
-    assert_eq!(run(&["--version"]).0, "logchecker 0.1.0 (upstream ca56547)\n");
+    assert_eq!(run(&["--version"]).0, "logchecker 0.1.1 (upstream ca56547)\n");
     assert_eq!(run(&["analyze", "--html", &log]).1, 1);
 }
 
