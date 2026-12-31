@@ -32,6 +32,21 @@ deductions as JSON, or writes them to `<out_file>` with `-o`. To read a log from
 `decode` and `translate` print the converted log, or write it to `<out_file>` with `-o`.
 `translate` detects the log's language unless `-l` names it.
 
+## Library
+
+```rust
+use logchecker::Logchecker;
+
+let log = Logchecker::from_path("rip.log")?; // or Logchecker::from_bytes(data)
+println!("{} {}", log.score(), log.checksum_state().as_str());
+for detail in log.details() {
+    println!("{}", String::from_utf8_lossy(detail));
+}
+```
+
+`html()` returns the log with HTML markup, and `details_json()` the values `analyze` prints. The `checksum`,
+`charset`, `ripper` and `translator` modules expose the individual steps.
+
 ## Building
 
 Requirements: a recent Rust toolchain (edition 2024).
@@ -122,7 +137,7 @@ inputs are saved in `fuzz/artifacts/<target>/`; rerun one with `cargo fuzz run a
 | `src/php.rs` | The PHP semantics the port relies on: loose comparison, `version_compare`, `json_encode`, … |
 | `src/main.rs` | The command-line interface |
 | `src/lib.rs` | The library crate the binary, tests and fuzz targets use |
-| `scripts/` | Generators for `src/uchardet_data.rs` and `src/codepages.rs` |
+| `scripts/` | Generators for `src/uchardet_data.rs`, `src/codepages.rs` and `src/multibyte_data.rs` |
 | `tests/` | Ported upstream tests, CLI tests and fixtures |
 | `fuzz/` | cargo-fuzz targets |
 
@@ -144,8 +159,9 @@ inputs are saved in `fuzz/artifacts/<target>/`; rerun one with `cargo fuzz run a
   is the same.
 - `decode` and `translate` print the converted log as is. Upstream passes it through Symfony's style-tag
   formatter on stdout, so text like `<info>` in a log becomes colour codes or disappears there.
-- Some rarer multibyte encodings cannot be decoded: EUC-TW, HZ, ISO-2022-CN and ISO-2022-KR.
-  PHP's iconv converts them.
+- Big5, EUC-JP, EUC-KR, GB18030, GB2312, Shift_JIS and ISO-2022-JP logs are decoded with `encoding_rs`,
+  which differs from PHP's iconv on a few unassigned code points. ISO-2022-CN logs that use the
+  ISO-IR-165 character set cannot be decoded; PHP's iconv converts them.
 - Whipper logs that contain YAML aliases are rejected as unparseable. Whipper never writes
   them, and nested aliases would use unbounded memory.
 

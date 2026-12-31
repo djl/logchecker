@@ -1,8 +1,8 @@
 //! Port of Check/Checksum/EAC.php (itself a port of eac_logchecker.py).
 //! Validates the Rijndael-256 CBC checksum EAC appends to its logs.
 
+use super::ChecksumState;
 use super::rijndael::Rijndael256;
-use super::{CHECKSUM_INVALID, CHECKSUM_MISSING, CHECKSUM_OK};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -21,17 +21,17 @@ pub enum Status {
     Bad,
 }
 
-pub fn validate(data: &[u8]) -> &'static str {
+pub fn validate(data: &[u8]) -> ChecksumState {
     let statuses = entry_statuses(data);
     // Collapse the per-entry statuses, with BAD > NO > OK.
     if statuses.contains(&Status::Bad) {
-        CHECKSUM_INVALID
+        ChecksumState::Invalid
     } else if statuses.contains(&Status::No) {
-        CHECKSUM_MISSING
+        ChecksumState::Missing
     } else if statuses.contains(&Status::Ok) {
-        CHECKSUM_OK
+        ChecksumState::Ok
     } else {
-        CHECKSUM_MISSING
+        ChecksumState::Missing
     }
 }
 

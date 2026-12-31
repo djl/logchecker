@@ -3,11 +3,11 @@
 const TRIM: [char; 6] = [' ', '\t', '\n', '\r', '\0', '\x0B'];
 
 /// PHP `trim()` with its default character set.
-pub fn trim(s: &str) -> &str {
+pub(crate) fn trim(s: &str) -> &str {
     s.trim_matches(TRIM)
 }
 
-pub fn trim_bytes(s: &[u8]) -> &[u8] {
+pub(crate) fn trim_bytes(s: &[u8]) -> &[u8] {
     let keep = |b: &u8| !TRIM.contains(&(*b as char));
     let start = s.iter().position(keep).unwrap_or(s.len());
     let end = s.iter().rposition(keep).map_or(start, |p| p + 1);
@@ -82,7 +82,7 @@ fn write_json_string(s: &str, out: &mut String) {
 
 /// A PHP scalar as far as the loose comparisons in Logchecker need.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Num {
+pub(crate) enum Num {
     Int(i64),
     Float(f64),
 }
@@ -97,7 +97,7 @@ impl Num {
 }
 
 /// PHP 8 numeric string (is_numeric): optional surrounding whitespace, sign, digits, '.', exponent.
-pub fn numeric(s: &[u8]) -> Option<Num> {
+pub(crate) fn numeric(s: &[u8]) -> Option<Num> {
     let ws = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0B' | b'\x0C');
     let start = s.iter().position(|b| !ws(b))?;
     let end = s.iter().rposition(|b| !ws(b)).unwrap() + 1;
@@ -157,7 +157,7 @@ fn cmp_num(a: Num, b: Num) -> std::cmp::Ordering {
 }
 
 /// PHP 8 `$string <=> $number`.
-pub fn cmp_str_num(s: &[u8], n: Num) -> std::cmp::Ordering {
+pub(crate) fn cmp_str_num(s: &[u8], n: Num) -> std::cmp::Ordering {
     match numeric(s) {
         Some(v) => cmp_num(v, n),
         None => {
@@ -171,7 +171,7 @@ pub fn cmp_str_num(s: &[u8], n: Num) -> std::cmp::Ordering {
 }
 
 /// PHP 8 `$a == $b` for two strings: numerically if both are numeric.
-pub fn loose_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn loose_eq(a: &[u8], b: &[u8]) -> bool {
     match (numeric(a), numeric(b)) {
         (Some(x), Some(y)) => cmp_num(x, y).is_eq(),
         _ => a == b,
@@ -179,7 +179,7 @@ pub fn loose_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// PHP's float to string conversion (precision = -1, i.e. shortest round-trip).
-pub fn float_to_string(f: f64) -> String {
+pub(crate) fn float_to_string(f: f64) -> String {
     if f.is_nan() {
         return "NAN".into();
     }
@@ -214,7 +214,7 @@ pub fn float_to_string(f: f64) -> String {
 }
 
 /// PHP `version_compare($a, $b)`: -1, 0 or 1.
-pub fn version_compare(a: &str, b: &str) -> i32 {
+pub(crate) fn version_compare(a: &str, b: &str) -> i32 {
     if a.is_empty() || b.is_empty() {
         return match (a.is_empty(), b.is_empty()) {
             (true, true) => 0,

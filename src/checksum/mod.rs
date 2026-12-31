@@ -7,12 +7,25 @@ pub mod xld;
 
 use crate::ripper::Ripper;
 
-pub const CHECKSUM_OK: &str = "checksum_ok";
-pub const CHECKSUM_INVALID: &str = "checksum_invalid";
-pub const CHECKSUM_MISSING: &str = "checksum_missing";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChecksumState {
+    Ok,
+    Invalid,
+    Missing,
+}
 
-/// Validates a log file's raw bytes, returning one of the CHECKSUM_* states.
-pub fn validate(data: &[u8], ripper: Ripper) -> Result<&'static str, String> {
+impl ChecksumState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChecksumState::Ok => "checksum_ok",
+            ChecksumState::Invalid => "checksum_invalid",
+            ChecksumState::Missing => "checksum_missing",
+        }
+    }
+}
+
+/// Validates a log file's raw bytes.
+pub fn validate(data: &[u8], ripper: Ripper) -> Result<ChecksumState, String> {
     match ripper {
         Ripper::Whipper => Ok(whipper::validate(data)),
         Ripper::Eac => Ok(eac::validate(data)),

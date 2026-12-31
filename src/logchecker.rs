@@ -1,7 +1,7 @@
 //! Port of Logchecker.php. Logs are byte strings, as in PHP; every pattern that PHP runs
 //! without `/u` is a `(?-u)` byte regex, so `.`, `\w`, `\s` and `(?i)` stay ASCII/byte-wise.
 
-use crate::checksum::{self, CHECKSUM_INVALID, CHECKSUM_MISSING, CHECKSUM_OK};
+use crate::checksum::{self, ChecksumState};
 use crate::php::{self, Num, cmp_str_num, loose_eq, version_compare};
 use crate::ripper::{self, Ripper};
 use crate::translator;
@@ -97,7 +97,7 @@ fn r1(re: &Regex, s: &[u8], template: &str) -> Vec<u8> {
     rep(re, s, template, 1).0
 }
 
-pub fn str_replace(s: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+fn str_replace(s: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
     if from.is_empty() {
         return s.to_vec();
     }
@@ -159,6 +159,7 @@ fn upsert<K: PartialEq, V>(v: &mut Vec<(K, V)>, k: K, val: V) {
     }
 }
 
+/// An analysed log.
 pub struct Logchecker {
     log: Vec<u8>,
     /// The file as read, for the checksum: re-reading the path breaks on pipes.
@@ -166,7 +167,7 @@ pub struct Logchecker {
     logs: Vec<Vec<u8>>,
     language: String,
     tracks: Vec<Vec<(Vec<u8>, Track)>>,
-    checksum_status: &'static str,
+    checksum_status: ChecksumState,
     score: i64,
     details: Vec<Vec<u8>>,
     /// The lines in `details`, for PHP's in_array duplicate checks.
@@ -185,21 +186,15 @@ pub struct Logchecker {
     xld_secure_ripper: bool,
 }
 
-impl Default for Logchecker {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Logchecker {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Logchecker {
             log: vec![],
             file: vec![],
             logs: vec![],
             language: "en".into(),
             tracks: vec![],
-            checksum_status: CHECKSUM_MISSING,
+            checksum_status: ChecksumState::Missing,
             score: 100,
             details: vec![],
             seen: HashSet::new(),
@@ -218,11 +213,18 @@ impl Logchecker {
         }
     }
 
-    pub fn new_file(&mut self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
-        *self = Self::new();
-        self.file = std::fs::read(path)?;
-        self.log = self.file.clone();
-        Ok(())
+    /// Reads and analyses a log file.
+    pub fn from_path(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        std::fs::read(path).map(Self::from_bytes)
+    }
+
+    /// Analyses a log file's raw bytes, in whatever encoding the ripper wrote.
+    pub fn from_bytes(data: impl Into<Vec<u8>>) -> Self {
+        let mut lc = Self::new();
+        lc.file = data.into();
+        lc.log = lc.file.clone();
+        lc.parse();
+        lc
     }
 
     pub(crate) fn raw_log(&self) -> &[u8] {
@@ -237,7 +239,7 @@ impl Logchecker {
     pub(crate) fn set_ripper_version(&mut self, v: Option<Vec<u8>>) {
         self.ripper_version = v;
     }
-    pub(crate) fn set_checksum_state(&mut self, s: &'static str) {
+    pub(crate) fn set_checksum_state(&mut self, s: ChecksumState) {
         self.checksum_status = s;
     }
     pub(crate) fn drives(&self) -> &[String] {
@@ -247,25 +249,26 @@ impl Logchecker {
         &self.offsets
     }
 
-    pub fn get_log(&self) -> &[u8] {
+    /// The log with HTML markup; left unmarked if its encoding or ripper is unknown.
+    pub fn html(&self) -> &[u8] {
         &self.log
     }
-    pub fn get_ripper(&self) -> Option<Ripper> {
+    pub fn ripper(&self) -> Option<Ripper> {
         self.ripper
     }
-    pub fn get_ripper_version(&self) -> Option<&[u8]> {
+    pub fn ripper_version(&self) -> Option<&[u8]> {
         self.ripper_version.as_deref()
     }
-    pub fn get_language(&self) -> &str {
+    pub fn language(&self) -> &str {
         &self.language
     }
-    pub fn get_score(&self) -> i64 {
+    pub fn score(&self) -> i64 {
         self.score
     }
-    pub fn get_details(&self) -> &[Vec<u8>] {
+    pub fn details(&self) -> &[Vec<u8>] {
         &self.details
     }
-    pub fn get_checksum_state(&self) -> &'static str {
+    pub fn checksum_state(&self) -> ChecksumState {
         self.checksum_status
     }
     pub fn is_combined_log(&self) -> bool {
@@ -290,12 +293,12 @@ impl Logchecker {
             "language": self.language,
             "combined": self.is_combined_log(),
             "score": self.score,
-            "checksum": self.checksum_status,
+            "checksum": self.checksum_status.as_str(),
             "details": details,
         }))
     }
 
-    pub fn parse(&mut self) {
+    fn parse(&mut self) {
         match crate::charset::decode_encoding(&self.log) {
             Some(log) => self.log = log,
             None => {
@@ -429,8 +432,8 @@ impl Logchecker {
         }
 
         if has_checksum {
-            self.checksum_status =
-                checksum::validate(&self.file, self.ripper.unwrap()).unwrap_or(CHECKSUM_MISSING);
+            self.checksum_status = checksum::validate(&self.file, self.ripper.unwrap())
+                .unwrap_or(ChecksumState::Missing);
         }
         for idx in 0..self.logs.len() {
             self.drives.clear();
@@ -449,22 +452,22 @@ impl Logchecker {
                         String::from_utf8_lossy(rv.split(|&b| b == b' ').next().unwrap())
                             .into_owned();
                     if version_compare(&version_check, "1.0") < 0 {
-                        self.checksum_status = CHECKSUM_MISSING;
+                        self.checksum_status = ChecksumState::Missing;
                         if cmp_str_num(&rv, Num::Float(0.95)).is_le() {
                             // EAC 0.95 and before was missing a handful of stuff for full log validation.
                             self.account(b"EAC version older than 0.99", 30, None, false, false);
                         }
                     } else if !eac_checksum.is_match(&log) {
                         // Above version 1 and no checksum
-                        self.checksum_status = CHECKSUM_MISSING;
+                        self.checksum_status = ChecksumState::Missing;
                     }
                     self.ripper_version = Some(rv);
                 } else {
-                    self.checksum_status = CHECKSUM_MISSING;
+                    self.checksum_status = ChecksumState::Missing;
                     self.account(b"EAC version older than 0.99", 30, None, false, false);
                 }
             } else if re!(r"(?i)EAC extraction logfile from").is_match(&log) {
-                self.checksum_status = CHECKSUM_MISSING;
+                self.checksum_status = ChecksumState::Missing;
                 self.account(b"EAC version older than 0.99", 30, None, false, false);
             }
 
@@ -473,7 +476,7 @@ impl Logchecker {
                 if version_compare(&String::from_utf8_lossy(&rv), "20121222") >= 0
                     && !xld_signature.is_match(&log)
                 {
-                    self.checksum_status = CHECKSUM_MISSING;
+                    self.checksum_status = ChecksumState::Missing;
                 }
                 self.ripper_version = Some(rv);
             }
@@ -522,7 +525,7 @@ impl Logchecker {
                 return;
             }
 
-            let class = if self.checksum_status == CHECKSUM_OK {
+            let class = if self.checksum_status == ChecksumState::Ok {
                 "good"
             } else {
                 "bad"
@@ -532,8 +535,8 @@ impl Logchecker {
             let (l, xld_count) = rep(xld_signature, &l, &template, 1);
             log = l;
             // EAC will at least output "no checksum" for some malformed logs with checksums
-            if (eac_count > 0 || xld_count > 0) && self.checksum_status == CHECKSUM_MISSING {
-                self.checksum_status = CHECKSUM_INVALID;
+            if (eac_count > 0 || xld_count > 0) && self.checksum_status == ChecksumState::Missing {
+                self.checksum_status = ChecksumState::Invalid;
             }
 
             if eac

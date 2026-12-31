@@ -1,7 +1,9 @@
 //! The upstream test suites (Logchecker phpunit, eac_logchecker.py, xld_logchecker.py) ported as-is.
 
 use logchecker::checksum::{
-    self, CHECKSUM_INVALID as INVALID, CHECKSUM_MISSING as MISSING, CHECKSUM_OK as OK, eac, xld,
+    self,
+    ChecksumState::{Invalid as INVALID, Missing as MISSING, Ok as OK},
+    eac, xld,
 };
 use logchecker::ripper::Ripper;
 
@@ -215,9 +217,7 @@ fn php_logchecker() {
             )
             .unwrap();
             let html = std::fs::read(format!("{base}/html/{name}")).unwrap();
-            let mut lc = logchecker::logchecker::Logchecker::new();
-            lc.new_file(path.to_str().unwrap()).unwrap();
-            lc.parse();
+            let lc = logchecker::Logchecker::from_path(&path).unwrap();
             count += 1;
             let actual = lc.details_json().unwrap();
             if actual != details {
@@ -225,7 +225,7 @@ fn php_logchecker() {
                     "{ripper}/{name}: details\n  want {details}\n  got  {actual}"
                 ));
             }
-            if lc.get_log() != html.as_slice() {
+            if lc.html() != html.as_slice() {
                 failures.push(format!("{ripper}/{name}: html differs"));
             }
         }
@@ -242,16 +242,13 @@ fn php_logchecker() {
 // tests/LogcheckerTest.php::testCheckUnknownLog
 #[test]
 fn php_unknown_log() {
-    let mut lc = logchecker::logchecker::Logchecker::new();
-    lc.new_file(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/upstream.rs"))
-        .unwrap();
-    lc.parse();
-    assert_eq!(lc.get_ripper(), Some(Ripper::Unknown));
-    assert_eq!(lc.get_ripper_version(), None);
-    assert_eq!(lc.get_score(), 0);
-    assert_eq!(lc.get_language(), "en");
+    let lc = logchecker::Logchecker::from_bytes(include_bytes!("upstream.rs"));
+    assert_eq!(lc.ripper(), Some(Ripper::Unknown));
+    assert_eq!(lc.ripper_version(), None);
+    assert_eq!(lc.score(), 0);
+    assert_eq!(lc.language(), "en");
     assert_eq!(
-        lc.get_details(),
+        lc.details(),
         [b"Unknown log file, could not determine ripper.".to_vec()]
     );
 }

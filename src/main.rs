@@ -1,7 +1,6 @@
 //! CLI. `analyze` prints the details as JSON; `decode` and `translate` print the converted log.
 
-use logchecker::logchecker::{Logchecker, VERSION};
-use logchecker::{charset, php, translator};
+use logchecker::{Logchecker, VERSION, charset, php, translator};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::Path;
@@ -108,9 +107,7 @@ fn run() -> Result<ExitCode, String> {
     }
     let read_error = |e: io::Error| format!("{}: {e}", file.display());
     let data = if matches!(cmd, "analyze" | "analyse") {
-        let mut lc = Logchecker::new();
-        lc.new_file(file).map_err(read_error)?;
-        lc.parse();
+        let lc = Logchecker::from_path(file).map_err(read_error)?;
         let json = lc.details_json().ok_or("Log details are not valid UTF-8")?;
         let mut json = php::json_encode_pretty(&json);
         if output.is_none() {

@@ -1,7 +1,7 @@
 //! Port of Logchecker::whipperParse. Symfony Yaml is replaced by yaml-rust2, with its values
 //! mapped onto the PHP types the PHP code sees.
 
-use crate::checksum::{self, CHECKSUM_MISSING, CHECKSUM_OK};
+use crate::checksum::{self, ChecksumState};
 use crate::logchecker::{Logchecker, OFFSET_ZERO_MSG, re, rep_cb};
 use crate::php::{self, Num, cmp_str_num, loose_eq, version_compare};
 use crate::ripper::Ripper;
@@ -264,11 +264,16 @@ pub(crate) fn parse(lc: &mut Logchecker) {
     }
 
     if y.get("SHA-256 hash").empty() {
-        lc.set_checksum_state(CHECKSUM_MISSING);
+        lc.set_checksum_state(ChecksumState::Missing);
     } else {
-        let state = checksum::validate(lc.file(), Ripper::Whipper).unwrap_or(CHECKSUM_MISSING);
+        let state =
+            checksum::validate(lc.file(), Ripper::Whipper).unwrap_or(ChecksumState::Missing);
         lc.set_checksum_state(state);
-        let class = if state == CHECKSUM_OK { "good" } else { "bad" };
+        let class = if state == ChecksumState::Ok {
+            "good"
+        } else {
+            "bad"
+        };
         let v = span(class, &y.get("SHA-256 hash").interp());
         y.set("SHA-256 hash", v);
     }

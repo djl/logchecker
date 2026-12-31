@@ -29,7 +29,7 @@ fn analyze_prints_json() {
     );
     assert_eq!(
         run(&["--version"]).0,
-        "logchecker 0.1.1 (upstream ca56547)\n"
+        "logchecker 0.2.0 (upstream ca56547)\n"
     );
     assert_eq!(run(&["analyze", "--html", &log]).1, 1);
 }

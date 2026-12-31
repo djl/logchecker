@@ -3,7 +3,7 @@
 
 /// What `cchardetect FILE` reports, as Chardet::analyze parses it: lower-cased charset
 /// (`none` when undetected, with confidence 0).
-pub fn analyze(data: &[u8]) -> (String, f64) {
+fn analyze(data: &[u8]) -> (String, f64) {
     let mut ud = crate::uchardet::UniversalDetector::new();
     // cchardetect feeds the file in 256 KiB chunks.
     for chunk in data.chunks(256 * 1024) {

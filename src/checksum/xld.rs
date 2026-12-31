@@ -2,7 +2,7 @@
 //! The signature is SHA-256 with a non-standard initial state, a bespoke scramble step,
 //! and base64 with a non-standard alphabet.
 
-use super::{CHECKSUM_INVALID, CHECKSUM_MISSING, CHECKSUM_OK};
+use super::ChecksumState;
 
 const LOGCHECKER_MIN_VERSION: &str = "20121027";
 const BEGIN_SIGNATURE: &str = "\n-----BEGIN XLD SIGNATURE-----\n";
@@ -12,7 +12,7 @@ const INITIAL_STATE: [u32; 8] = [
     0x1D95E3A4, 0x06520EF5, 0x3A9CFB75, 0x6104BCAE, 0x09CEDA82, 0xBA55E60B, 0xEAEC16C6, 0xEB19AF15,
 ];
 
-pub const SHA256_STANDARD_STATE: [u32; 8] = [
+pub(super) const SHA256_STANDARD_STATE: [u32; 8] = [
     0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
 ];
 
@@ -42,11 +42,11 @@ pub enum Outcome {
     Ok,
 }
 
-pub fn validate(data: &[u8]) -> &'static str {
+pub fn validate(data: &[u8]) -> ChecksumState {
     match check(data) {
-        Outcome::Ok => CHECKSUM_OK,
-        Outcome::Malformed | Outcome::Forged => CHECKSUM_INVALID,
-        Outcome::NotALogfile => CHECKSUM_MISSING,
+        Outcome::Ok => ChecksumState::Ok,
+        Outcome::Malformed | Outcome::Forged => ChecksumState::Invalid,
+        Outcome::NotALogfile => ChecksumState::Missing,
     }
 }
 
@@ -81,12 +81,12 @@ fn signature(text: &[u8]) -> String {
     base64_xld(&scrambled)
 }
 
-pub fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// SHA-256 compression with a caller-supplied initial state.
-pub fn sha256_with_state(data: &[u8], mut state: [u32; 8]) -> [u8; 32] {
+pub(super) fn sha256_with_state(data: &[u8], mut state: [u32; 8]) -> [u8; 32] {
     let mut msg = data.to_vec();
     let bit_len = 8 * data.len() as u64;
     msg.push(0x80);
